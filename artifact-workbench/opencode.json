@@ -1,0 +1,37 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "instructions": ["/opt/artifact-workbench/case-instructions.md"],
+  "formatter": false,
+  "lsp": false,
+  "permission": {
+    "*": "deny",
+    "read": {
+      "*": "deny",
+      "case/findings": "allow",
+      "case/findings/*": "allow"
+    },
+    "edit": {
+      "*": "deny",
+      "case/findings/*": "allow"
+    },
+    "rea_open_binary": "allow",
+    "rea_close_binary": "allow",
+    "rea_list_names": "allow",
+    "rea_list_procedures": "allow",
+    "rea_find_xrefs_to_name": "allow",
+    "rea_inspect_native_exports": "allow",
+    "rea_inspect_pe_imports": "allow"
+  },
+  "mcp": {
+    "rea": {
+      "type": "local",
+      "command": ["rea", "mcp"],
+      "environment": {
+        "REA_MCP_TOOL_FAMILIES": "session,direct,enhanced,native"
+      },
+      "timeout": 120000,
+      "enabled": true
+    }
+  }
+}

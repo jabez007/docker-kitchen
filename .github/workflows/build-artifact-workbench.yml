@@ -1,0 +1,40 @@
+name: Build and test artifact workbench
+
+on:
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "artifact-workbench/**"
+      - ".github/shared/docker/**"
+      - ".github/workflows/build-artifact-workbench.yml"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/shared/docker
+        with:
+          context: ./artifact-workbench
+          image-name: artifact-workbench
+          platforms: linux/amd64
+          tag: local
+      - name: Download image
+        uses: actions/download-artifact@v4
+        with:
+          name: local
+          path: /tmp/workbench-image
+      - name: Verify the static analysis workflow
+        run: |
+          docker load --input /tmp/workbench-image/artifact-workbench.tar
+          fixture_dir=$(mktemp -d)
+          chmod 755 "$fixture_dir"
+          cc -g -O0 -fno-inline artifact-workbench/test/fixture.c -o "$fixture_dir/fixture"
+          WORKBENCH_CASE="$fixture_dir" docker compose -f artifact-workbench/compose.yaml config --quiet
+          docker run --rm --init --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --memory 8g --pids-limit 512 \
+            --tmpfs /tmp --tmpfs /home/ubuntu:uid=1000,gid=1000,mode=0700 \
+            --tmpfs /case/findings:uid=1000,gid=1000,mode=0700 \
+            --mount "type=bind,source=$fixture_dir,target=/case/input,readonly" \
+            --mount "type=bind,source=$PWD/artifact-workbench/test/smoke.py,target=/smoke.py,readonly" \
+            --entrypoint python3 artifact-workbench:local /smoke.py

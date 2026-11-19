@@ -1,0 +1,35 @@
+services:
+  workbench:
+    build: .
+    image: artifact-workbench:local
+    platform: linux/amd64
+    init: true
+    stdin_open: true
+    tty: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 8g
+    pids_limit: 512
+    tmpfs: [/tmp]
+    environment:
+      OPENAI_API_KEY:
+      ANTHROPIC_API_KEY:
+      OPENROUTER_API_KEY:
+    volumes:
+      - type: bind
+        source: ${WORKBENCH_CASE:?Set WORKBENCH_CASE to the absolute case directory}/input
+        target: /case/input
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${WORKBENCH_CASE:?Set WORKBENCH_CASE to the absolute case directory}/findings
+        target: /case/findings
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${WORKBENCH_CASE:?Set WORKBENCH_CASE to the absolute case directory}/state
+        target: /home/ubuntu
+        bind:
+          create_host_path: false
