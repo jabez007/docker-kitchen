@@ -230,10 +230,18 @@ EOF
     info "Fish configured for tmux auto-attach"
   fi
 
-  # A config from before the HERDR_ENV check gets it added
+  # Herdr clears TMUX in its panes. Early installers checked TMUX in a
+  # nested if, so guard the outer check only under our auto-attach heading.
   local old_guard='if status is-interactive; and type -q tmux; and not set -q TMUX' updated
-  if grep -qxF "$old_guard" "$fish_config" 2>/dev/null; then
-    updated=$(awk -v old="$old_guard" '$0 == old {$0 = old "; and not set -q HERDR_ENV"} {print}' "$fish_config")
+  updated=$(awk -v old="$old_guard" '
+    $0 == old { $0 = old "; and not set -q HERDR_ENV" }
+    previous == "# Automatically attach to or create a tmux session" &&
+      ($0 == "if type -q tmux" || $0 == "if type -q tmux # check whether tmux is installed on our system") {
+        $0 = "if status is-interactive; and type -q tmux; and not set -q HERDR_ENV"
+    }
+    { previous = $0; print }
+  ' "$fish_config")
+  if [[ "$updated" != "$(<"$fish_config")" ]]; then
     printf '%s\n' "$updated" | run_as_user tee "$fish_config" >/dev/null
     info "Fish's tmux auto-attach now skips Herdr panes"
   fi
