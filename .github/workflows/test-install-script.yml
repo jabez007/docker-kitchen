@@ -145,6 +145,8 @@ jobs:
             os: "fedora:44"
           - components: "all"
             os: "ubuntu:22.04"
+          - components: "base shell ai"
+            os: "debian:bookworm"
           - components: "base shell node ai"
             os: "debian:bookworm"
           - components: "base shell node ai"
@@ -206,14 +208,32 @@ jobs:
 
               case ' ${{ matrix.test-case.components }} ' in
                 *' ai '*)
+                  if [[ ' ${{ matrix.test-case.components }} ' != *' node '* ]]; then
+                    test ! -e /home/testuser/.nvm
+                    if su - testuser -c 'command -v node || command -v npm'; then exit 1; fi
+                  fi
+                  for agent in codex opencode pi; do
+                    test -x \"/home/testuser/.local/bin/\$agent\"
+                  done
+                  test -f /home/testuser/.local/share/pi/*/package.json
                   # Each tool runs from Bash and from Fish
-                  su - testuser -c 'bash -i -c \"claude --version && codex --version && opencode --version && pi --version && herdr --version\"'
-                  su - testuser -c 'fish -c \"claude --version; and codex --version; and opencode --version; and pi --version; and herdr --version\"'
-                  # A second run leaves them alone
+                  su - testuser -c 'bash -i -c \"claude --version && codex --version && agy --version && opencode --version && pi --version && herdr --version\"'
+                  su - testuser -c 'fish -c \"claude --version; and codex --version; and agy --version; and opencode --version; and pi --version; and herdr --version\"'
+                  su - testuser -c 'herdr integration status' > /tmp/integrations
+                  for agent in claude codex antigravity-cli opencode pi; do
+                    grep -q \"^\$agent: current\" /tmp/integrations
+                  done
+                  # A partial run must leave unselected agents alone.
+                  mv /home/testuser/.codex/hooks.json /tmp/codex-hooks.first
+                  su - testuser -c 'cd /workspace && ./install.sh --ai-tools herdr,antigravity-cli ai'
+                  test ! -e /home/testuser/.codex/hooks.json
+                  # A full rerun keeps the binaries and restores missing registrations.
                   su - testuser -c 'cd /workspace && GITHUB_BRANCH=\"${{ github.head_ref || github.ref_name }}\" ./install.sh ai' | tee /tmp/ai-again.log
-                  for tool in 'Claude Code' Codex OpenCode Pi Herdr; do
+                  for tool in 'Claude Code' Codex 'Antigravity CLI' OpenCode Pi Herdr; do
                     grep -q \"\$tool .* already installed\" /tmp/ai-again.log
                   done
+                  su - testuser -c 'herdr integration status' | cmp /tmp/integrations -
+                  cmp /tmp/codex-hooks.first /home/testuser/.codex/hooks.json
                   ;;
                 *)
                   # all leaves out ai
@@ -264,7 +284,7 @@ jobs:
 
               # So is --ai-tools. printf %q may escape the commas, so read it
               # back the way install.sh does
-              bash -c '. /workspace/setup.conf && test \"\$AI_TOOLS\" = claude,codex,opencode,pi,herdr'
+              bash -c '. /workspace/setup.conf && test \"\$AI_TOOLS\" = claude,codex,antigravity-cli,opencode,pi,herdr'
               su - testuser -c 'cd /workspace && GITHUB_BRANCH=\"${{ github.head_ref || github.ref_name }}\" ./install.sh --ai-tools claude,pi --save-config'
               bash -c '. /workspace/setup.conf && test \"\$AI_TOOLS\" = claude,pi'
             "
@@ -399,7 +419,7 @@ jobs:
               grep -q 'Upgrading Go from go1.22.0' /tmp/upgrade.log
               # (set -e ignores a pipeline negated with !, so check explicitly)
               if su - testuser -c 'go version' | grep -q go1.22.0; then exit 1; fi
-              for tool in Neovim LazyGit Bottom NVM Node.js Deno 'Claude Code' Codex OpenCode Pi Herdr; do
+              for tool in Neovim LazyGit Bottom NVM Node.js Deno 'Claude Code' Codex 'Antigravity CLI' OpenCode Pi Herdr; do
                 grep -q \"\$tool .* is up to date\" /tmp/upgrade.log
               done
               grep -q 'Mononoki Nerd Font v.* is up to date' /tmp/upgrade.log
@@ -423,6 +443,33 @@ jobs:
       - name: Check script syntax
         run: |
           for f in install.sh .install/lib/*.sh .install/modules/*.sh; do bash -n "$f"; done
+
+      - name: Reject a corrupt Antigravity upgrade before replacing agy
+        shell: bash
+        run: |
+          set -u
+          source ./install.sh
+          test_home=$(mktemp -d)
+          trap 'rm -rf "$test_home"' EXIT
+          get_user_home() { echo "$test_home"; }
+          mkdir -p "$test_home/.local/bin"
+          printf '#!/bin/sh\necho 1.0.0\n' > "$test_home/.local/bin/agy"
+          chmod +x "$test_home/.local/bin/agy"
+          curl() {
+            case "$*" in
+              *manifests/*) printf '{"version":"2.0.0","url":"https://example.invalid/agy","sha512":"%0128d"}\n' 0 ;;
+              *) echo corrupt > "${!#}" ;;
+            esac
+          }
+          CONFIG[AI_TOOLS]=antigravity-cli
+          CONFIG[UPGRADE]=true
+          set +e
+          (set -e; install_ai_stack) > "$test_home/log" 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -q 'SHA-512 mismatch' "$test_home/log"
+          test "$("$test_home/.local/bin/agy" --version)" = 1.0.0
 
       - name: Test legacy tmux auto-attach in Fish
         shell: bash

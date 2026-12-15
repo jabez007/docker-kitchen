@@ -15,6 +15,9 @@ readonly CONFIG_KEYS=(
   ASTRONVIM_REPO GIT_USER_NAME GIT_USER_EMAIL NERD_FONT AI_TOOLS LOG_LEVEL
 )
 
+# The same list defines valid --ai-tools choices and the default selection.
+readonly AI_TOOL_NAMES=(claude codex antigravity-cli opencode pi herdr)
+
 # Default configuration
 declare -g -A CONFIG=(
   [SYSTEM_WIDE]=false
@@ -25,7 +28,7 @@ declare -g -A CONFIG=(
   [GIT_USER_NAME]=""
   [GIT_USER_EMAIL]=""
   [NERD_FONT]="Mononoki"
-  [AI_TOOLS]="claude,codex,opencode,pi,herdr"
+  [AI_TOOLS]="$(IFS=,; echo "${AI_TOOL_NAMES[*]}")"
   [LOG_LEVEL]="INFO"
   [UPGRADE]=false
 )

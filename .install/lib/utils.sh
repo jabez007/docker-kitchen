@@ -89,10 +89,11 @@ detect_system() {
 # Path Management
 # ============================================================================
 
-# Update PATH and persist it
+# Update PATH and persist it. Pass false as the third argument for per-user binaries.
 update_path() {
   local path_entry="$1"
   local comment="${2:-Add to PATH}"
+  local system_wide="${3:-${CONFIG[SYSTEM_WIDE]}}"
   local shell_configs=()
   local run_command
 
@@ -100,7 +101,7 @@ update_path() {
   export PATH="$PATH:$path_entry"
 
   # Determine config file
-  if [[ "${CONFIG[SYSTEM_WIDE]}" == "true" ]]; then
+  if [[ "$system_wide" == "true" ]]; then
     # System-wide: Update both profile and bashrc for maximum compatibility
     shell_configs=("/etc/profile" "/etc/bash.bashrc")
 
@@ -139,7 +140,7 @@ update_path() {
   # Update each config file
   for shell_config in "${shell_configs[@]}"; do
     # Create directory if it doesn't exist (for user configs)
-    if [[ "${CONFIG[SYSTEM_WIDE]}" != "true" ]]; then
+    if [[ "$system_wide" != "true" ]]; then
       $run_command mkdir -p "$(dirname "$shell_config")"
     fi
 
@@ -158,7 +159,7 @@ update_path() {
   if command_exists fish; then
     local escaped_path
     escaped_path=$(printf '%q' "$path_entry")
-    if [[ "${CONFIG[SYSTEM_WIDE]}" == "true" ]]; then
+    if [[ "$system_wide" == "true" ]]; then
       run_as_admin fish -c "fish_add_path -m $escaped_path" 2>/dev/null || true
     else
       run_as_user fish -c "fish_add_path -m $escaped_path" 2>/dev/null || true

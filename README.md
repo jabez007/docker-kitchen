@@ -49,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/jabez007/docker-kitchen/BRANCH/inst
 | `shell` | Shell stack (Fish shell, Tmux, Starship prompt, Atuin shell history) |
 | `go` | Go programming language (latest version) |
 | `node` | Node.js stack (NVM, Node.js LTS, Deno) |
-| `ai` | Coding agents (Claude Code, Codex, OpenCode, Pi) and Herdr to run them in |
+| `ai` | Claude Code, Codex, Antigravity CLI, OpenCode, Pi, and their Herdr integrations |
 | `python` | pyenv plus the headers needed to build Python |
 | `editor` | Editor stack (Neovim, LazyGit, Bottom system monitor) |
 | `docker` | Docker and Docker Compose |
@@ -117,6 +117,9 @@ It leaves out `ai` too. Each agent needs its own account, and you may only want 
 # Install only some of the AI tools
 ./install.sh --ai-tools claude,herdr ai
 
+# Install Antigravity CLI and its Herdr integration
+./install.sh --ai-tools antigravity-cli,herdr ai
+
 # Set git identity (only applied if not already configured)
 ./install.sh --git-name "Your Name" --git-email "you@example.com" config
 
@@ -166,15 +169,15 @@ With it, each component brings its tools up to date:
 - Under `sudo`, user configs go to the original user's home and are owned by them
 - Supports apt, dnf, yum, brew, and pacman
 - Stops at the first failed command and reports the file and line
-- Checks each download against a SHA-256 and stops on a mismatch.
+- Checks release downloads against their checksums and stops on a mismatch.
+  Antigravity CLI publishes a SHA-512 digest in its platform manifest.
   Go, LazyGit, Starship, Atuin, Deno, Nerd Fonts and Claude Code publish their own checksums.
-  Neovim, Bottom and Herdr don't, so the script uses the digest GitHub computes when a release asset is uploaded.
+  For Neovim, Bottom, Codex, OpenCode, Pi, and Herdr, the script uses the SHA-256 digest GitHub computes when a release asset is uploaded.
   That catches a corrupted or altered download, but not a bad file that was uploaded to the release itself.
 - Installs NVM, pyenv, Fisher and bash-preexec from their latest release tags, so a change on an upstream default branch doesn't reach you until it's released.
   None of them publish checksums, so a tag that moves after release would go unnoticed.
 - Logs to `setup.log`
 - Fish gets NVM (via bass), pyenv, tmux auto-attach, and Starship
-- Codex, OpenCode and Pi come from npm, which checks each package against the registry's integrity hash
 
 #### What Gets Installed
 
@@ -204,11 +207,12 @@ With it, each component brings its tools up to date:
 ##### AI Component
 
 - [Claude Code](https://code.claude.com), Anthropic's native build, in `~/.local/bin`.
-- [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai) and [Pi](https://github.com/earendil-works/pi), installed with npm into the default Node from NVM.
-  Install `node` first, or in the same run: `./install.sh node ai`.
-  Without NVM's Node, the script skips them with a warning.
-  `install.sh --upgrade node` carries them over to the next Node LTS along with your other global packages.
-- Pi needs a recent Node. If npm stops with `EBADENGINE`, run `install.sh --upgrade node` and then `install.sh ai`.
+- [Antigravity CLI](https://antigravity.google/docs/cli/getting-started) runs as `~/.local/bin/agy`. Like Claude Code, it installs for the current user even with `--system-wide`.
+- [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai), and [Pi](https://github.com/earendil-works/pi) use standalone releases. You can run `./install.sh ai` without Node.js, NVM, or npm.
+  Codex and OpenCode go in `~/.local/bin`. The `pi` symlink there points to the executable in `~/.local/share/pi/<release>`, alongside its assets.
+  Run `./install.sh --upgrade ai` to check for updates independently of Node.js.
+- The installer leaves existing npm copies in place. After switching Node versions, use `type -a codex opencode pi` to see which copies your shell finds first.
+  If an npm copy takes precedence, run the standalone command by its full path, such as `~/.local/bin/codex`.
 - [Herdr](https://herdr.dev), a terminal workspace manager for coding agents, in `~/.local/bin`, where `herdr update` can replace it.
   With `--system-wide` it goes in `/usr/local/bin` instead.
   Fish doesn't start tmux inside a Herdr pane, since Herdr is a multiplexer already.
@@ -220,11 +224,12 @@ With it, each component brings its tools up to date:
   prefix = "ctrl+a"
   ```
 
-- `herdr integration install <agent>`, for `claude`, `codex`, `opencode` or `pi`, makes Herdr's working and blocked states more reliable. For Claude Code, Codex and OpenCode it also reopens the same conversation after Herdr's server restarts.
-  It writes hooks into that agent's config directory, so the script leaves it to you.
-- `--ai-tools` or `AI_TOOLS` picks which to install, as a comma-separated list of `claude`, `codex`, `opencode`, `pi` and `herdr`.
+- By default, `ai` installs Herdr and all five agents. Use `--ai-tools` or `AI_TOOLS` to select a comma-separated subset of `claude`, `codex`, `antigravity-cli`, `opencode`, `pi`, and `herdr`.
+  A saved `AI_TOOLS` list keeps its previous selection. Add `antigravity-cli` to include it.
+- When you select Herdr, the installer runs `herdr integration install` for each selected agent it installs or finds already installed.
+  Herdr writes hooks, plugins, or extensions into the user's agent configuration directories. Run `herdr integration status` to check them.
+  Omit `herdr` from the list to leave integrations alone.
 - The script never signs in. Start each agent once to log in.
-- Your agents' settings, skills and instructions aren't part of this. Keep those in your own dotfiles.
 
 ##### Python Component
 
