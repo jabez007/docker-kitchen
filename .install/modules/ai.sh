@@ -52,6 +52,28 @@ install_ai_stack() {
   fi
 }
 
+# Release names use Claude's platform spelling unless a tool maps it below.
+ai_platform() {
+  local os arch platform
+  case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) die "Unsupported OS for AI agents: $(uname -s)" ;;
+  esac
+  case "$(uname -m)" in
+  x86_64 | amd64) arch=x64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "Unsupported architecture for AI agents: $(uname -m)" ;;
+  esac
+  platform="${os}-${arch}"
+  if [[ "$os" == linux ]] &&
+    { [[ -f /lib/libc.musl-x86_64.so.1 || -f /lib/libc.musl-aarch64.so.1 ]] || ldd /bin/ls 2>&1 | grep -q musl; }; then
+    platform+="-musl"
+  fi
+
+  echo "$platform"
+}
+
 # ============================================================================
 # Claude Code
 # ============================================================================
@@ -77,24 +99,9 @@ claude_latest_version() {
 # ~/.local/share/claude, where Claude Code updates itself in the background.
 # The user runs it, since Claude Code is a per-user install.
 install_claude_code() {
-  local os arch platform version manifest sum tmp_dir
+  local platform version manifest sum tmp_dir
 
-  case "$(uname -s)" in
-  Linux) os=linux ;;
-  Darwin) os=darwin ;;
-  *) die "Unsupported OS for Claude Code: $(uname -s)" ;;
-  esac
-  case "$(uname -m)" in
-  x86_64 | amd64) arch=x64 ;;
-  aarch64 | arm64) arch=arm64 ;;
-  *) die "Unsupported architecture for Claude Code: $(uname -m)" ;;
-  esac
-  platform="${os}-${arch}"
-  if [[ "$os" == linux ]] &&
-    { [[ -f /lib/libc.musl-x86_64.so.1 || -f /lib/libc.musl-aarch64.so.1 ]] || ldd /bin/ls 2>&1 | grep -q musl; }; then
-    platform+="-musl"
-  fi
-
+  platform=$(ai_platform)
   version=$(claude_latest_version) || die "Could not resolve the latest Claude Code release"
   manifest=$(curl -fsSL "${CLAUDE_RELEASES}/${version}/manifest.json") ||
     die "Failed to download the Claude Code manifest"
