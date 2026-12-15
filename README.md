@@ -226,8 +226,11 @@ With it, each component brings its tools up to date:
 
 - By default, `ai` installs Herdr and all five agents. Use `--ai-tools` or `AI_TOOLS` to select a comma-separated subset of `claude`, `codex`, `antigravity-cli`, `opencode`, `pi`, and `herdr`.
   A saved `AI_TOOLS` list keeps its previous selection. Add `antigravity-cli` to include it.
-- When you select Herdr, the installer runs `herdr integration install` for each selected agent it installs or finds already installed.
+- When you select Herdr, the installer checks that it supports each selected integration before installing agents.
+  If a target is missing, run `./install.sh --upgrade --ai-tools herdr ai` and retry. Include `--system-wide` if you installed Herdr system-wide.
+  The installer then runs `herdr integration install` for each selected agent.
   Herdr writes hooks, plugins, or extensions into the user's agent configuration directories. Run `herdr integration status` to check them.
+  The installer passes `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_CLI_CONFIG_DIR`, and `PI_CODING_AGENT_DIR` through to Herdr when set.
   Omit `herdr` from the list to leave integrations alone.
 - The script never signs in. Start each agent once to log in.
 

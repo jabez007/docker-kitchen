@@ -5,18 +5,26 @@ readonly CLAUDE_RELEASES="https://downloads.claude.ai/claude-code-releases"
 readonly ANTIGRAVITY_RELEASES="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
 
 install_ai_stack() {
-  local tools=() tool
+  local tools=() agents=() tool with_herdr=false
   # AI_TOOLS is a comma-separated list; accept spaces too
   read -ra tools <<<"${CONFIG[AI_TOOLS]//,/ }"
   [[ ${#tools[@]} -gt 0 ]] || die "AI_TOOLS is empty; name at least one of: ${AI_TOOL_NAMES[*]}"
   for tool in "${tools[@]}"; do
     [[ " ${AI_TOOL_NAMES[*]} " == *" $tool "* ]] ||
       die "Unknown AI tool: $tool (pick from: ${AI_TOOL_NAMES[*]})"
+    if [[ "$tool" == herdr ]]; then
+      with_herdr=true
+    else
+      agents+=("$tool")
+    fi
   done
 
   info "Installing AI tools (${tools[*]})..."
+  if [[ "$with_herdr" == true ]]; then
+    prepare_herdr "${agents[@]}"
+  fi
 
-  for tool in "${tools[@]}"; do
+  for tool in "${agents[@]}"; do
     case "$tool" in
     claude)
       if should_install "Claude Code" claude_installed_version claude_latest_version; then
@@ -31,22 +39,16 @@ install_ai_stack() {
       ;;
     opencode) install_release_agent OpenCode anomalyco/opencode ;;
     pi) install_release_agent Pi earendil-works/pi ;;
-    herdr)
-      if should_install Herdr herdr_installed_version github_latest_version herdrdev/herdr; then
-        install_herdr
-      fi
-      ;;
     esac
   done
 
   # Only Herdr has a system-wide binary. Never add a user directory to /etc/profile.
-  if [[ "${tools[*]}" != herdr || "${CONFIG[SYSTEM_WIDE]}" != true ]]; then
+  if [[ ${#agents[@]} -gt 0 || "${CONFIG[SYSTEM_WIDE]}" != true ]]; then
     update_path "$(get_user_home)/.local/bin" "User binaries" false
   fi
 
-  # Selection order is arbitrary. An existing Herdr may still need hooks.
-  if [[ " ${tools[*]} " == *" herdr "* ]]; then
-    install_herdr_integrations "${tools[@]}"
+  if [[ "$with_herdr" == true ]]; then
+    install_herdr_integrations "${agents[@]}"
   fi
 }
 
@@ -281,26 +283,54 @@ herdr_installed_version() {
   local bin
   bin="$(herdr_dir)/herdr"
   [[ -x "$bin" ]] || return 0
-  "$bin" --version | awk 'NR==1 {print $2}'
+  run_as_user "$bin" --version | awk 'NR==1 {print $2}'
+}
+
+# sudo and su can drop the overrides used to prepare the agent directories.
+run_herdr_integration() {
+  local key overrides=()
+  for key in CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CLI_CONFIG_DIR PI_CODING_AGENT_DIR; do
+    if [[ -n "${!key:-}" ]]; then
+      overrides+=("$key=${!key}")
+    fi
+  done
+  run_as_user env "${overrides[@]}" "$(herdr_dir)/herdr" integration "$@"
+}
+
+prepare_herdr() {
+  if should_install Herdr herdr_installed_version github_latest_version herdrdev/herdr; then
+    install_herdr
+  fi
+  [[ $# -gt 0 ]] || return 0
+
+  # Status lists every supported target, including those without hooks yet.
+  local status agent upgrade="install.sh --upgrade --ai-tools herdr ai"
+  if [[ "${CONFIG[SYSTEM_WIDE]}" == true ]]; then
+    upgrade+=" --system-wide"
+  fi
+  status=$(run_herdr_integration status) ||
+    die "Cannot check Herdr integrations. Run $upgrade and retry."
+  for agent in "$@"; do
+    grep -q "^${agent}:" <<<"$status" ||
+      die "Herdr does not support $agent. Run $upgrade and retry."
+  done
 }
 
 install_herdr_integrations() {
-  local home bin agent dir
+  local home agent dir
   home=$(get_user_home)
-  bin="$(herdr_dir)/herdr"
   for agent in "$@"; do
     # Herdr expects these directories to exist before the first agent launch.
     case "$agent" in
-    herdr) continue ;;
     claude) dir="${CLAUDE_CONFIG_DIR:-$home/.claude}" ;;
     codex) dir="${CODEX_HOME:-$home/.codex}" ;;
-    antigravity-cli) dir="$home/.gemini/config" ;;
+    antigravity-cli) dir="${ANTIGRAVITY_CLI_CONFIG_DIR:-$home/.gemini/config}" ;;
     opencode) dir="$home/.config/opencode" ;;
     pi) dir="${PI_CODING_AGENT_DIR:-$home/.pi/agent}/extensions" ;;
     esac
     run_as_user mkdir -p "$dir"
     # A current hook file can still lack its registration in the agent's config.
-    run_as_user "$bin" integration install "$agent" ||
+    run_herdr_integration install "$agent" ||
       die "Failed to install the Herdr integration for $agent. Check 'herdr integration status' and try install.sh --upgrade ai."
   done
 }
