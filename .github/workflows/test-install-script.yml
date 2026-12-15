@@ -411,10 +411,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install shellcheck
+      - name: Install ShellCheck and Fish
         run: |
           sudo apt-get update
-          sudo apt-get install -y shellcheck
+          sudo apt-get install -y shellcheck fish
 
       - name: Lint bash scripts
         run: |
@@ -423,6 +423,35 @@ jobs:
       - name: Check script syntax
         run: |
           for f in install.sh .install/lib/*.sh .install/modules/*.sh; do bash -n "$f"; done
+
+      - name: Test legacy tmux auto-attach in Fish
+        shell: bash
+        run: |
+          set -u
+          source .install/modules/shell.sh
+          declare -A CONFIG=([TMUX_SESSION]=default)
+          test_home=$(mktemp -d)
+          trap 'rm -rf "$test_home"' EXIT
+          export HOME="$test_home"
+          get_user_home() { echo "$HOME"; }
+          run_as_user() { "$@"; }
+          info() { echo "$@"; }
+          config="$HOME/.config/fish/config.fish"
+          mkdir -p "$(dirname "$config")"
+          cp .github/fixtures/legacy-tmux.fish "$config"
+          configure_fish_shell
+
+          # Herdr clears TMUX. Record calls instead of attaching to the runner's terminal.
+          unset TMUX HERDR_ENV SSH_CONNECTION
+          startup='function tmux; echo tmux $argv; end; source "$HOME/.config/fish/config.fish"'
+          test -z "$(HERDR_ENV=1 fish --no-config -i -c "$startup")"
+          test -z "$(TMUX=outer fish --no-config -i -c "$startup")"
+          test -z "$(fish --no-config -c "$startup")"
+          test "$(fish --no-config -i -c "$startup")" = $'tmux has-session -t default\ntmux attach-session -t default'
+
+          cp "$config" "$HOME/first.fish"
+          configure_fish_shell
+          cmp "$HOME/first.fish" "$config"
 
       - name: Test verify_sha256
         shell: bash
