@@ -238,12 +238,13 @@ jobs:
                   su - testuser -c 'cd /workspace && sudo env \
                     CLAUDE_CONFIG_DIR=/home/testuser/custom/claude \
                     CODEX_HOME=/home/testuser/custom/codex \
-                    ANTIGRAVITY_CLI_CONFIG_DIR=/home/testuser/custom/agy \
+                    ANTIGRAVITY_CLI_CONFIG_DIR=\"~/custom/agy\" \
                     PI_CODING_AGENT_DIR=/home/testuser/custom/pi ./install.sh ai'
                   test -f /home/testuser/custom/claude/settings.json
                   test -f /home/testuser/custom/codex/hooks.json
                   test -f /home/testuser/custom/agy/hooks.json
                   test -f /home/testuser/custom/pi/extensions/herdr-agent-state.ts
+                  test ! -e /workspace/~
                   ;;
                 *)
                   # all leaves out ai
@@ -486,6 +487,35 @@ jobs:
           CONFIG[AI_TOOLS]=herdr,claude
           install_ai_stack
           test -f "$test_home/.local/bin/claude-hook"
+
+      - name: Expand Herdr overrides in the target user's home
+        shell: bash
+        run: |
+          source ./install.sh
+          test_root=$(mktemp -d)
+          trap 'rm -rf "$test_root"' EXIT
+          cd "$test_root"
+          get_user_home() { echo "$test_root/target"; }
+          run_as_user() { env -i HOME="$(get_user_home)" PATH=/usr/bin:/bin "$@"; }
+          mkdir -p target/.local/bin
+          cat > target/.local/bin/herdr <<'EOF'
+          #!/bin/bash
+          set -eu
+          test "$CLAUDE_CONFIG_DIR" = "$HOME/claude config"
+          test "$CODEX_HOME" = "$HOME"
+          test "$ANTIGRAVITY_CLI_CONFIG_DIR" = "$HOME/custom/agy"
+          test "$PI_CODING_AGENT_DIR" = "$HOME/custom/pi"
+          case "$3" in
+            claude) test -d "$CLAUDE_CONFIG_DIR" ;;
+            antigravity-cli) test -d "$ANTIGRAVITY_CLI_CONFIG_DIR" ;;
+            pi) test -d "$PI_CODING_AGENT_DIR/extensions" ;;
+          esac
+          EOF
+          chmod +x target/.local/bin/herdr
+          export CLAUDE_CONFIG_DIR='~/claude config' CODEX_HOME='~'
+          export ANTIGRAVITY_CLI_CONFIG_DIR='~/custom/agy' PI_CODING_AGENT_DIR='~/custom/pi'
+          install_herdr_integrations claude codex antigravity-cli pi
+          test ! -e './~'
 
       - name: Reject a corrupt Antigravity upgrade before replacing agy
         shell: bash

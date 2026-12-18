@@ -286,12 +286,25 @@ herdr_installed_version() {
   run_as_user "$bin" --version | awk 'NR==1 {print $2}'
 }
 
+# Match Herdr's expand_tilde_path, including a bare ~. The target user's
+# home can differ from the installer's HOME under sudo.
+herdr_config_path() {
+  local home="$1" path="$2"
+  case "$path" in
+  \~) path="$home" ;;
+  \~/* | \~\\*) path="$home/${path:2}" ;;
+  \~*) path="$home/${path:1}" ;;
+  esac
+  printf '%s\n' "$path"
+}
+
 # sudo and su can drop the overrides used to prepare the agent directories.
 run_herdr_integration() {
-  local key overrides=()
+  local home key overrides=()
+  home=$(get_user_home)
   for key in CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CLI_CONFIG_DIR PI_CODING_AGENT_DIR; do
     if [[ -n "${!key:-}" ]]; then
-      overrides+=("$key=${!key}")
+      overrides+=("$key=$(herdr_config_path "$home" "${!key}")")
     fi
   done
   run_as_user env "${overrides[@]}" "$(herdr_dir)/herdr" integration "$@"
@@ -328,7 +341,7 @@ install_herdr_integrations() {
     opencode) dir="$home/.config/opencode" ;;
     pi) dir="${PI_CODING_AGENT_DIR:-$home/.pi/agent}/extensions" ;;
     esac
-    run_as_user mkdir -p "$dir"
+    run_as_user mkdir -p "$(herdr_config_path "$home" "$dir")"
     # A current hook file can still lack its registration in the agent's config.
     run_herdr_integration install "$agent" ||
       die "Failed to install the Herdr integration for $agent. Check 'herdr integration status' and try install.sh --upgrade ai."
