@@ -9,14 +9,15 @@ else
   CONFIG_FILE="${STATE_DIR}/setup.conf"
 fi
 
+# Bash 4.3 scopes readonly arrays to load_module unless explicitly global.
 # Settings that setup.conf may set and --save-config writes
-readonly CONFIG_KEYS=(
+declare -gar CONFIG_KEYS=(
   SYSTEM_WIDE UPGRADE KEEP_GIT TMUX_SESSION STARSHIP_PRESET
   ASTRONVIM_REPO GIT_USER_NAME GIT_USER_EMAIL NERD_FONT AI_TOOLS LOG_LEVEL
 )
 
 # The same list defines valid --ai-tools choices and the default selection.
-readonly AI_TOOL_NAMES=(claude codex antigravity-cli opencode pi herdr)
+declare -gar AI_TOOL_NAMES=(claude codex antigravity-cli opencode pi herdr)
 
 # Default configuration
 declare -g -A CONFIG=(

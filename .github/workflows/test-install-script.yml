@@ -455,20 +455,22 @@ jobs:
         run: |
           for f in install.sh .install/lib/*.sh .install/modules/*.sh; do bash -n "$f"; done
 
-      - name: Check selected integrations before installing agents
+      - name: Check Herdr selection and compatibility on Bash 4.3
         shell: bash
         run: |
+          # Bash before 4.4 treats empty arrays as unbound under set -u.
+          docker run --rm --network none -i -w /src \
+            -v "$PWD/install.sh:/src/install.sh:ro" -v "$PWD/.install:/src/.install:ro" \
+            bash:4.3.48 bash -se <<'BASH'
           source ./install.sh
           test_home=$(mktemp -d)
-          trap 'rm -rf "$test_home"' EXIT
-          unset CLAUDE_CONFIG_DIR ANTIGRAVITY_CLI_CONFIG_DIR
           get_user_home() { echo "$test_home"; }
           update_path() { :; }
           install_antigravity_cli() { touch "$test_home/installed-agy"; }
           install_herdr() { die "Unexpected Herdr replacement"; }
           mkdir -p "$test_home/.local/bin"
           cat > "$test_home/.local/bin/herdr" <<'EOF'
-          #!/bin/bash
+          #!/bin/sh
           case "$*" in
             --version) echo 'herdr 0.7.0' ;;
             'integration status') echo 'claude: not installed' ;;
@@ -477,6 +479,12 @@ jobs:
           esac
           EOF
           chmod +x "$test_home/.local/bin/herdr"
+          printf 'AI_TOOLS=herdr\n' > "$CONFIG_FILE"
+          load_config
+          test "${CONFIG[AI_TOOLS]}" = herdr
+          install_ai_stack
+          test ! -e "$test_home/.local/bin/claude-hook"
+
           CONFIG[AI_TOOLS]=antigravity-cli,herdr
           if (install_ai_stack) > "$test_home/log" 2>&1; then exit 1; fi
           test ! -e "$test_home/installed-agy"
@@ -487,6 +495,7 @@ jobs:
           CONFIG[AI_TOOLS]=herdr,claude
           install_ai_stack
           test -f "$test_home/.local/bin/claude-hook"
+          BASH
 
       - name: Expand Herdr overrides in the target user's home
         shell: bash
@@ -501,10 +510,10 @@ jobs:
           cat > target/.local/bin/herdr <<'EOF'
           #!/bin/bash
           set -eu
-          test "$CLAUDE_CONFIG_DIR" = "$HOME/claude config"
+          test "$CLAUDE_CONFIG_DIR" = "$HOME/claude config"$'\n'
           test "$CODEX_HOME" = "$HOME"
           test "$ANTIGRAVITY_CLI_CONFIG_DIR" = "$HOME/custom/agy"
-          test "$PI_CODING_AGENT_DIR" = "$HOME/custom/pi"
+          test "$PI_CODING_AGENT_DIR" = "$HOME/custom/pi"$'\n\n'
           case "$3" in
             claude) test -d "$CLAUDE_CONFIG_DIR" ;;
             antigravity-cli) test -d "$ANTIGRAVITY_CLI_CONFIG_DIR" ;;
@@ -512,10 +521,12 @@ jobs:
           esac
           EOF
           chmod +x target/.local/bin/herdr
-          export CLAUDE_CONFIG_DIR='~/claude config' CODEX_HOME='~'
-          export ANTIGRAVITY_CLI_CONFIG_DIR='~/custom/agy' PI_CODING_AGENT_DIR='~/custom/pi'
+          export CLAUDE_CONFIG_DIR=$'~/claude config\n' CODEX_HOME='~'
+          export ANTIGRAVITY_CLI_CONFIG_DIR='~/custom/agy' PI_CODING_AGENT_DIR=$'~/custom/pi\n\n'
           install_herdr_integrations claude codex antigravity-cli pi
           test ! -e './~'
+          test ! -e 'target/claude config'
+          test ! -e target/custom/pi
 
       - name: Reject a corrupt Antigravity upgrade before replacing agy
         shell: bash

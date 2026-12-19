@@ -5,26 +5,28 @@ readonly CLAUDE_RELEASES="https://downloads.claude.ai/claude-code-releases"
 readonly ANTIGRAVITY_RELEASES="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
 
 install_ai_stack() {
-  local tools=() agents=() tool with_herdr=false
+  local tools=() tool with_herdr=false
   # AI_TOOLS is a comma-separated list; accept spaces too
   read -ra tools <<<"${CONFIG[AI_TOOLS]//,/ }"
   [[ ${#tools[@]} -gt 0 ]] || die "AI_TOOLS is empty; name at least one of: ${AI_TOOL_NAMES[*]}"
+  # Keep agents in "$@". Bash 4.3 treats an empty array as unset under set -u.
+  set --
   for tool in "${tools[@]}"; do
     [[ " ${AI_TOOL_NAMES[*]} " == *" $tool "* ]] ||
       die "Unknown AI tool: $tool (pick from: ${AI_TOOL_NAMES[*]})"
     if [[ "$tool" == herdr ]]; then
       with_herdr=true
     else
-      agents+=("$tool")
+      set -- "$@" "$tool"
     fi
   done
 
   info "Installing AI tools (${tools[*]})..."
   if [[ "$with_herdr" == true ]]; then
-    prepare_herdr "${agents[@]}"
+    prepare_herdr "$@"
   fi
 
-  for tool in "${agents[@]}"; do
+  for tool in "$@"; do
     case "$tool" in
     claude)
       if should_install "Claude Code" claude_installed_version claude_latest_version; then
@@ -43,12 +45,12 @@ install_ai_stack() {
   done
 
   # Only Herdr has a system-wide binary. Never add a user directory to /etc/profile.
-  if [[ ${#agents[@]} -gt 0 || "${CONFIG[SYSTEM_WIDE]}" != true ]]; then
+  if [[ $# -gt 0 || "${CONFIG[SYSTEM_WIDE]}" != true ]]; then
     update_path "$(get_user_home)/.local/bin" "User binaries" false
   fi
 
   if [[ "$with_herdr" == true ]]; then
-    install_herdr_integrations "${agents[@]}"
+    install_herdr_integrations "$@"
   fi
 }
 
@@ -295,19 +297,21 @@ herdr_config_path() {
   \~/* | \~\\*) path="$home/${path:2}" ;;
   \~*) path="$home/${path:1}" ;;
   esac
-  printf '%s\n' "$path"
+  # Assign directly because command substitution strips trailing newlines.
+  printf -v "$3" '%s' "$path"
 }
 
 # sudo and su can drop the overrides used to prepare the agent directories.
 run_herdr_integration() {
-  local home key overrides=()
+  local home key value herdr_env=(env)
   home=$(get_user_home)
   for key in CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CLI_CONFIG_DIR PI_CODING_AGENT_DIR; do
     if [[ -n "${!key:-}" ]]; then
-      overrides+=("$key=$(herdr_config_path "$home" "${!key}")")
+      herdr_config_path "$home" "${!key}" value
+      herdr_env+=("$key=$value")
     fi
   done
-  run_as_user env "${overrides[@]}" "$(herdr_dir)/herdr" integration "$@"
+  run_as_user "${herdr_env[@]}" "$(herdr_dir)/herdr" integration "$@"
 }
 
 prepare_herdr() {
@@ -341,7 +345,8 @@ install_herdr_integrations() {
     opencode) dir="$home/.config/opencode" ;;
     pi) dir="${PI_CODING_AGENT_DIR:-$home/.pi/agent}/extensions" ;;
     esac
-    run_as_user mkdir -p "$(herdr_config_path "$home" "$dir")"
+    herdr_config_path "$home" "$dir" dir
+    run_as_user mkdir -p "$dir"
     # A current hook file can still lack its registration in the agent's config.
     run_herdr_integration install "$agent" ||
       die "Failed to install the Herdr integration for $agent. Check 'herdr integration status' and try install.sh --upgrade ai."
