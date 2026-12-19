@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+# Conversation databases, logs, checkpoints and reports can contain case data.
+umask 077
+exec opencode --pure "$@"

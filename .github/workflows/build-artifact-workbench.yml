@@ -24,28 +24,20 @@ jobs:
         with:
           name: local
           path: /tmp/workbench-image
-      - name: Verify the static analysis workflow
-        run: |
-          docker load --input /tmp/workbench-image/artifact-workbench.tar
-          fixture_dir=$(mktemp -d)
-          chmod 755 "$fixture_dir"
-          cc -g -O0 -fno-inline artifact-workbench/test/fixture.c -o "$fixture_dir/fixture"
-          WORKBENCH_CASE="$fixture_dir" docker compose -f artifact-workbench/compose.yaml config --quiet
-          docker run --rm --init --network none --read-only --cap-drop ALL \
-            --security-opt no-new-privileges --memory 8g --pids-limit 512 \
-            --tmpfs /tmp --tmpfs /home/ubuntu:uid=1000,gid=1000,mode=0700 \
-            --tmpfs /case/findings:uid=1000,gid=1000,mode=0700 \
-            --mount "type=bind,source=$fixture_dir,target=/case/input,readonly" \
-            --mount "type=bind,source=$PWD/artifact-workbench/test/smoke.py,target=/smoke.py,readonly" \
-            --entrypoint python3 artifact-workbench:local /smoke.py
-      - name: Verify interactive startup and paged PE imports
+      - name: Verify the offline Compose service
         working-directory: artifact-workbench
         run: |
+          docker load --input /tmp/workbench-image/artifact-workbench.tar
           WORKBENCH_CASE=$(mktemp -d)
           export WORKBENCH_CASE
           export COMPOSE_FILE=compose.yaml:test/offline.yaml
-          mkdir "$WORKBENCH_CASE"/{input,state,findings}
-          sudo chown 1000:1000 "$WORKBENCH_CASE"/{state,findings}
-          python3 test/interactive.py
+          mkdir -m 755 "$WORKBENCH_CASE/input"
+          sudo install -d -m 700 -o 1000 -g 1000 "$WORKBENCH_CASE"/{state,findings}
+          cc -g -O0 -fno-inline test/fixture.c -o "$WORKBENCH_CASE/input/fixture"
+          printf 'Synthetic input\n' > "$WORKBENCH_CASE/input/note.md"
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$WORKBENCH_CASE/input/fixture.exe" test/fixture.go
+          docker compose config --quiet
+          python3 test/interactive.py
           docker compose run --rm -T -v "$PWD/test:/tests:ro" --entrypoint node workbench /tests/results.mjs
+          docker compose run --rm -T -v "$PWD/test:/tests:ro" --entrypoint python3 workbench /tests/smoke.py
+          docker compose run --rm -T -v "$PWD/test:/tests:ro" --entrypoint python3 workbench /tests/smoke.py --resume

@@ -42,6 +42,7 @@ RUN ghidra_version=12.2 && \
 
 # Copy the workbench configuration into the image
 COPY opencode.json case-instructions.md bridge.mjs /opt/artifact-workbench/
+COPY --chmod=0755 workbench /usr/local/bin/workbench
 ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
   REA_GHIDRA_CHECKPOINT_DIR=/home/ubuntu/ghidra-checkpoints \
   OPENCODE_CONFIG=/opt/artifact-workbench/opencode.json \
@@ -51,4 +52,4 @@ ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
 # Start OpenCode in the case directory as the base image's non-root user
 WORKDIR /case
 USER ubuntu
-ENTRYPOINT ["opencode", "--pure"]
+ENTRYPOINT ["workbench"]

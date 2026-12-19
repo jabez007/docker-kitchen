@@ -8,7 +8,9 @@ Use Docker Compose on Linux amd64. Run these commands from `artifact-workbench/`
 
 ```sh
 export WORKBENCH_CASE=/absolute/path/to/case
+umask 077
 mkdir -p "$WORKBENCH_CASE/input" "$WORKBENCH_CASE/findings" "$WORKBENCH_CASE/state"
+chmod 700 "$WORKBENCH_CASE" "$WORKBENCH_CASE"/input "$WORKBENCH_CASE"/findings "$WORKBENCH_CASE"/state
 docker compose build
 ```
 
@@ -25,6 +27,8 @@ Ask about a file under `/case/input/`. To keep the result, ask OpenCode to write
 ## Tool access and data
 
 `opencode.json` lists the REA tools that OpenCode can call. OpenCode enforces the list for the model session. REA itself still has a broader catalog if you start it directly. The case input mount is read-only, and the container runs as a regular user with no published ports.
+
+Keep each case private. The `state/` directory holds the full OpenCode home, including conversation history, tool output, logs, settings, and Ghidra checkpoints. Use a new directory for each case and only resume state you trust. Restrict access to older files before reusing a case.
 
 Use a dedicated provider key. OpenCode and REA share one container, and the hosted provider receives whatever analysis evidence OpenCode includes in a request.
 
