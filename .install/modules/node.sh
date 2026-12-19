@@ -83,7 +83,7 @@ install_node_stack() {
 }
 
 # nvm puts Node on Fish's PATH only after `nvm use`, so a new Fish has no
-# node, npm or global npm commands (codex, opencode, pi). This puts the
+# node, npm or global npm commands. This puts the
 # default Node's bin directory on it from conf.d. The path names the Node
 # version, so each run rewrites it; after `nvm alias default <version>`,
 # run install.sh node again.

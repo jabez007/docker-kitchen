@@ -1,55 +1,79 @@
 #!/bin/bash
-# modules/ai.sh - AI coding agents (Claude Code, Codex, OpenCode, Pi) and Herdr
-
-# The tools AI_TOOLS may name, in install order
-readonly AI_TOOL_NAMES=(claude codex opencode pi herdr)
+# modules/ai.sh - AI coding agents and their Herdr integrations
 
 readonly CLAUDE_RELEASES="https://downloads.claude.ai/claude-code-releases"
+readonly ANTIGRAVITY_RELEASES="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
 
 install_ai_stack() {
-  local tools=() tool node
+  local tools=() tool with_herdr=false
   # AI_TOOLS is a comma-separated list; accept spaces too
   read -ra tools <<<"${CONFIG[AI_TOOLS]//,/ }"
   [[ ${#tools[@]} -gt 0 ]] || die "AI_TOOLS is empty; name at least one of: ${AI_TOOL_NAMES[*]}"
+  # Keep agents in "$@". Bash 4.3 treats an empty array as unset under set -u.
+  set --
   for tool in "${tools[@]}"; do
     [[ " ${AI_TOOL_NAMES[*]} " == *" $tool "* ]] ||
       die "Unknown AI tool: $tool (pick from: ${AI_TOOL_NAMES[*]})"
+    if [[ "$tool" == herdr ]]; then
+      with_herdr=true
+    else
+      set -- "$@" "$tool"
+    fi
   done
 
   info "Installing AI tools (${tools[*]})..."
-  node=$(node_installed_version 2>/dev/null || true)
+  if [[ "$with_herdr" == true ]]; then
+    prepare_herdr "$@"
+  fi
 
-  for tool in "${tools[@]}"; do
+  for tool in "$@"; do
     case "$tool" in
     claude)
       if should_install "Claude Code" claude_installed_version claude_latest_version; then
         install_claude_code
       fi
       ;;
-    codex) install_npm_agent Codex @openai/codex "$node" ;;
-    # Its postinstall links the binary for this CPU into place. npm 11.19
-    # started warning about install scripts nobody approved, so approve it.
-    opencode) install_npm_agent OpenCode opencode-ai "$node" --allow-scripts=opencode-ai ;;
-    # Pi's own install docs skip lifecycle scripts, and it needs none
-    pi) install_npm_agent Pi @earendil-works/pi-coding-agent "$node" --ignore-scripts ;;
-    herdr)
-      if should_install Herdr herdr_installed_version github_latest_version herdrdev/herdr; then
-        install_herdr
+    codex) install_release_agent Codex openai/codex ;;
+    antigravity-cli)
+      if should_install "Antigravity CLI" antigravity_installed_version antigravity_latest_version; then
+        install_antigravity_cli
       fi
       ;;
+    opencode) install_release_agent OpenCode anomalyco/opencode ;;
+    pi) install_release_agent Pi earendil-works/pi ;;
     esac
   done
 
-  # Claude Code always goes in ~/.local/bin, and Herdr does without --system-wide
-  if [[ " ${tools[*]} " == *" claude "* ]] ||
-    [[ " ${tools[*]} " == *" herdr "* && "${CONFIG[SYSTEM_WIDE]}" != "true" ]]; then
-    update_path "$(get_user_home)/.local/bin" "User binaries (Claude Code, Herdr)"
+  # Only Herdr has a system-wide binary. Never add a user directory to /etc/profile.
+  if [[ $# -gt 0 || "${CONFIG[SYSTEM_WIDE]}" != true ]]; then
+    update_path "$(get_user_home)/.local/bin" "User binaries" false
   fi
 
-  # A node component from before this one didn't put npm's commands on Fish's PATH
-  if [[ -n "$node" ]] && command_exists fish; then
-    configure_fish_node_path
+  if [[ "$with_herdr" == true ]]; then
+    install_herdr_integrations "$@"
   fi
+}
+
+# Release names use Claude's platform spelling unless a tool maps it below.
+ai_platform() {
+  local os arch platform
+  case "$(uname -s)" in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) die "Unsupported OS for AI agents: $(uname -s)" ;;
+  esac
+  case "$(uname -m)" in
+  x86_64 | amd64) arch=x64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *) die "Unsupported architecture for AI agents: $(uname -m)" ;;
+  esac
+  platform="${os}-${arch}"
+  if [[ "$os" == linux ]] &&
+    { [[ -f /lib/libc.musl-x86_64.so.1 || -f /lib/libc.musl-aarch64.so.1 ]] || ldd /bin/ls 2>&1 | grep -q musl; }; then
+    platform+="-musl"
+  fi
+
+  echo "$platform"
 }
 
 # ============================================================================
@@ -77,24 +101,9 @@ claude_latest_version() {
 # ~/.local/share/claude, where Claude Code updates itself in the background.
 # The user runs it, since Claude Code is a per-user install.
 install_claude_code() {
-  local os arch platform version manifest sum tmp_dir
+  local platform version manifest sum tmp_dir
 
-  case "$(uname -s)" in
-  Linux) os=linux ;;
-  Darwin) os=darwin ;;
-  *) die "Unsupported OS for Claude Code: $(uname -s)" ;;
-  esac
-  case "$(uname -m)" in
-  x86_64 | amd64) arch=x64 ;;
-  aarch64 | arm64) arch=arm64 ;;
-  *) die "Unsupported architecture for Claude Code: $(uname -m)" ;;
-  esac
-  platform="${os}-${arch}"
-  if [[ "$os" == linux ]] &&
-    { [[ -f /lib/libc.musl-x86_64.so.1 || -f /lib/libc.musl-aarch64.so.1 ]] || ldd /bin/ls 2>&1 | grep -q musl; }; then
-    platform+="-musl"
-  fi
-
+  platform=$(ai_platform)
   version=$(claude_latest_version) || die "Could not resolve the latest Claude Code release"
   manifest=$(curl -fsSL "${CLAUDE_RELEASES}/${version}/manifest.json") ||
     die "Failed to download the Claude Code manifest"
@@ -116,44 +125,147 @@ install_claude_code() {
 }
 
 # ============================================================================
-# Agents from npm (Codex, OpenCode, Pi)
+# Antigravity CLI
 # ============================================================================
 
-# Version of npm_package (set by install_npm_agent, since should_install
-# passes no arguments) in the default Node's global node_modules, which nvm
-# keeps next to NVM_BIN; nothing if it isn't there
-npm_global_version() {
-  nvm_run "node -p 'require(process.argv[1]).version' \"\$NVM_BIN/../lib/node_modules/${npm_package}/package.json\""
+antigravity_installed_version() {
+  local bin
+  bin="$(get_user_home)/.local/bin/agy"
+  [[ -x "$bin" ]] || return 0
+  run_as_user "$bin" --version
 }
 
-npm_latest_version() {
-  nvm_run "npm view '$1' version"
+# Use the same platform manifests as https://antigravity.google/cli/install.sh.
+antigravity_manifest() {
+  local platform
+  platform=$(ai_platform) || return 1
+  platform="${platform/x64/amd64}"
+  curl -fsSL "${ANTIGRAVITY_RELEASES}/manifests/${platform//-/_}.json"
 }
 
-# Install an agent into the default Node from nvm, so `install.sh --upgrade
-# node` carries it to the next LTS with the other global packages.
-# --engine-strict makes npm refuse a release that needs a newer Node, instead
-# of warning and installing it anyway.
-#   install_npm_agent <name> <package> <node-version> [npm flags...]
-install_npm_agent() {
-  local name="$1" npm_package="$2" node="$3"
-  shift 3
+antigravity_latest_version() {
+  antigravity_manifest | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+}
 
-  if [[ -z "$node" ]]; then
-    warn "Skipping $name: it installs with npm, and there's no Node.js from NVM. Run install.sh node ai."
-    return 0
+install_antigravity_cli() (
+  local manifest url sum actual tmp_dir dir
+  manifest=$(antigravity_manifest) || die "Failed to download the Antigravity CLI manifest"
+  url=$(sed -n 's/.*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$manifest")
+  sum=$(sed -n 's/.*"sha512"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$manifest")
+  [[ "$url" == https://* && "$sum" =~ ^[[:xdigit:]]{128}$ ]] ||
+    die "Invalid Antigravity CLI manifest"
+
+  tmp_dir=$(run_as_user mktemp -d)
+  trap 'rm -rf "$tmp_dir"' EXIT
+  run_as_user curl -fsSL "$url" -o "$tmp_dir/agy" || die "Failed to download Antigravity CLI"
+  if command_exists sha512sum; then
+    actual=$(sha512sum "$tmp_dir/agy")
+  else
+    actual=$(shasum -a 512 "$tmp_dir/agy")
   fi
-  should_install "$name" npm_global_version npm_latest_version "$npm_package" || return 0
+  [[ "${actual%% *}" == "${sum,,}" ]] || die "SHA-512 mismatch for Antigravity CLI"
 
-  # Quote each flag for nvm_run's bash -c. Not with no flags, where printf
-  # would still print '' and hand npm an empty argument.
-  local flags=""
-  if [[ $# -gt 0 ]]; then
-    flags=$(printf '%q ' "$@")
+  if [[ "$url" == *.tar.gz* ]]; then
+    run_as_user tar -xzf "$tmp_dir/agy" -C "$tmp_dir" antigravity
+    run_as_user mv "$tmp_dir/antigravity" "$tmp_dir/agy"
   fi
-  nvm_run "npm install -g --engine-strict ${flags}'${npm_package}@latest'" ||
-    die "Failed to install $name. If npm reported EBADENGINE, run install.sh --upgrade node first."
+  dir="$(get_user_home)/.local/bin"
+  run_as_user mkdir -p "$dir"
+  run_as_user install -m 0755 "$tmp_dir/agy" "$dir/agy"
+)
+
+# ============================================================================
+# Standalone GitHub releases (Codex, OpenCode, Pi)
+# ============================================================================
+
+# should_install calls this without arguments. The local agent name comes
+# from install_release_agent. PATH may still point to an npm copy under NVM.
+release_agent_installed_version() {
+  local bin
+  bin="$(get_user_home)/.local/bin/$agent"
+  [[ -x "$bin" ]] || return 0
+  run_as_user "$bin" --version | awk 'NR==1 {print $NF}'
 }
+
+release_agent_latest_version() {
+  local tag
+  tag=$(github_latest_version "$1") || return 1
+  # Codex tags are rust-vX.Y.Z. should_install handles the remaining v.
+  echo "${tag#rust-}"
+}
+
+release_agent_asset() {
+  local platform arch
+  platform=$(ai_platform) || return 1
+  case "$1" in
+  codex)
+    case "$platform" in
+    *-x64*) arch=x86_64 ;;
+    *-arm64*) arch=aarch64 ;;
+    esac
+    case "$platform" in
+    linux-*) echo "codex-$arch-unknown-linux-musl.tar.gz" ;;
+    darwin-*) echo "codex-$arch-apple-darwin.tar.gz" ;;
+    esac
+    ;;
+  opencode)
+    # Older x64 processors need the baseline build, including on musl.
+    case "$platform" in
+    linux-x64*)
+      if ! grep -qwi avx2 /proc/cpuinfo 2>/dev/null; then
+        platform="${platform/x64/x64-baseline}"
+      fi
+      ;;
+    darwin-x64)
+      if [[ "$(sysctl -n hw.optional.avx2_0 2>/dev/null)" != 1 ]]; then
+        platform=darwin-x64-baseline
+      fi
+      ;;
+    esac
+    case "$platform" in
+    linux-*) echo "opencode-$platform.tar.gz" ;;
+    darwin-*) echo "opencode-$platform.zip" ;;
+    esac
+    ;;
+  pi) echo "pi-${platform%-musl}.tar.gz" ;;
+  esac
+}
+
+install_release_agent() (
+  local name="$1" agent="${1,,}" repo="$2" home tag asset url tmp_dir binary bundle
+  should_install "$name" release_agent_installed_version release_agent_latest_version "$repo" || return 0
+
+  home=$(get_user_home)
+  tag=$(github_latest_version "$repo") || die "Could not resolve the latest $name release"
+  asset=$(release_agent_asset "$agent") || die "No $name release for this platform"
+  url="https://github.com/$repo/releases/download/$tag/$asset"
+  tmp_dir=$(run_as_user mktemp -d)
+  trap 'rm -rf "$tmp_dir"' EXIT
+  run_as_user curl -fsSL "$url" -o "$tmp_dir/$asset" || die "Failed to download $name"
+  verify_sha256 "$tmp_dir/$asset" "$(github_asset_sha256 "$url")"
+
+  run_as_user mkdir -p "$home/.local/bin"
+  if [[ "$asset" == *.zip ]]; then
+    run_as_user unzip -q "$tmp_dir/$asset" -d "$tmp_dir"
+  else
+    run_as_user tar -xzf "$tmp_dir/$asset" -C "$tmp_dir"
+  fi
+  case "$agent" in
+  codex) binary="${asset%.tar.gz}" ;;
+  opencode) binary=opencode ;;
+  pi)
+    # Pi loads themes, native modules, and other assets next to its executable.
+    [[ -x "$tmp_dir/pi/pi" && -f "$tmp_dir/pi/package.json" ]] ||
+      die "Incomplete Pi release archive"
+    bundle="$home/.local/share/pi/$tag"
+    run_as_user mkdir -p "$bundle"
+    run_as_user cp -R "$tmp_dir/pi/." "$bundle/"
+    run_as_user ln -sfn "$bundle/pi" "$home/.local/bin/pi"
+    return
+    ;;
+  esac
+  run_as_user install -m 0755 "$tmp_dir/$binary" "$home/.local/bin/$agent"
+)
 
 # ============================================================================
 # Herdr
@@ -173,7 +285,72 @@ herdr_installed_version() {
   local bin
   bin="$(herdr_dir)/herdr"
   [[ -x "$bin" ]] || return 0
-  "$bin" --version | awk 'NR==1 {print $2}'
+  run_as_user "$bin" --version | awk 'NR==1 {print $2}'
+}
+
+# Match Herdr's expand_tilde_path, including a bare ~. The target user's
+# home can differ from the installer's HOME under sudo.
+herdr_config_path() {
+  local home="$1" path="$2"
+  case "$path" in
+  \~) path="$home" ;;
+  \~/* | \~\\*) path="$home/${path:2}" ;;
+  \~*) path="$home/${path:1}" ;;
+  esac
+  # Assign directly because command substitution strips trailing newlines.
+  printf -v "$3" '%s' "$path"
+}
+
+# sudo and su can drop the overrides used to prepare the agent directories.
+run_herdr_integration() {
+  local home key value herdr_env=(env)
+  home=$(get_user_home)
+  for key in CLAUDE_CONFIG_DIR CODEX_HOME ANTIGRAVITY_CLI_CONFIG_DIR PI_CODING_AGENT_DIR; do
+    if [[ -n "${!key:-}" ]]; then
+      herdr_config_path "$home" "${!key}" value
+      herdr_env+=("$key=$value")
+    fi
+  done
+  run_as_user "${herdr_env[@]}" "$(herdr_dir)/herdr" integration "$@"
+}
+
+prepare_herdr() {
+  if should_install Herdr herdr_installed_version github_latest_version herdrdev/herdr; then
+    install_herdr
+  fi
+  [[ $# -gt 0 ]] || return 0
+
+  # Status lists every supported target, including those without hooks yet.
+  local status agent upgrade="install.sh --upgrade --ai-tools herdr ai"
+  if [[ "${CONFIG[SYSTEM_WIDE]}" == true ]]; then
+    upgrade+=" --system-wide"
+  fi
+  status=$(run_herdr_integration status) ||
+    die "Cannot check Herdr integrations. Run $upgrade and retry."
+  for agent in "$@"; do
+    grep -q "^${agent}:" <<<"$status" ||
+      die "Herdr does not support $agent. Run $upgrade and retry."
+  done
+}
+
+install_herdr_integrations() {
+  local home agent dir
+  home=$(get_user_home)
+  for agent in "$@"; do
+    # Herdr expects these directories to exist before the first agent launch.
+    case "$agent" in
+    claude) dir="${CLAUDE_CONFIG_DIR:-$home/.claude}" ;;
+    codex) dir="${CODEX_HOME:-$home/.codex}" ;;
+    antigravity-cli) dir="${ANTIGRAVITY_CLI_CONFIG_DIR:-$home/.gemini/config}" ;;
+    opencode) dir="$home/.config/opencode" ;;
+    pi) dir="${PI_CODING_AGENT_DIR:-$home/.pi/agent}/extensions" ;;
+    esac
+    herdr_config_path "$home" "$dir" dir
+    run_as_user mkdir -p "$dir"
+    # A current hook file can still lack its registration in the agent's config.
+    run_herdr_integration install "$agent" ||
+      die "Failed to install the Herdr integration for $agent. Check 'herdr integration status' and try install.sh --upgrade ai."
+  done
 }
 
 # Herdr publishes bare binaries and no checksum file, so this checks the

@@ -145,6 +145,8 @@ jobs:
             os: "fedora:44"
           - components: "all"
             os: "ubuntu:22.04"
+          - components: "base shell ai"
+            os: "debian:bookworm"
           - components: "base shell node ai"
             os: "debian:bookworm"
           - components: "base shell node ai"
@@ -166,13 +168,12 @@ jobs:
             -e GITHUB_BRANCH="${{ github.head_ref || github.ref_name }}" \
             ${{ matrix.test-case.os }} \
             bash -c "
-              set -e
-              set -x  # Enable debug output
+              set -exo pipefail
               
               if command -v apt >/dev/null 2>&1; then
                 apt update && apt install -y sudo curl git
               elif command -v dnf >/dev/null 2>&1; then
-                dnf install -y sudo curl git
+                dnf install -y sudo curl git diffutils
               elif command -v pacman >/dev/null 2>&1; then
                 pacman -Sy --noconfirm sudo curl git
               fi
@@ -206,14 +207,43 @@ jobs:
 
               case ' ${{ matrix.test-case.components }} ' in
                 *' ai '*)
+                  if [[ ' ${{ matrix.test-case.components }} ' != *' node '* ]]; then
+                    test ! -e /home/testuser/.nvm
+                    if su - testuser -c 'command -v node || command -v npm'; then exit 1; fi
+                  fi
+                  for agent in codex opencode pi; do
+                    test -x \"/home/testuser/.local/bin/\$agent\"
+                  done
+                  test -f /home/testuser/.local/share/pi/*/package.json
                   # Each tool runs from Bash and from Fish
-                  su - testuser -c 'bash -i -c \"claude --version && codex --version && opencode --version && pi --version && herdr --version\"'
-                  su - testuser -c 'fish -c \"claude --version; and codex --version; and opencode --version; and pi --version; and herdr --version\"'
-                  # A second run leaves them alone
+                  su - testuser -c 'bash -i -c \"claude --version && codex --version && agy --version && opencode --version && pi --version && herdr --version\"'
+                  su - testuser -c 'fish -c \"claude --version; and codex --version; and agy --version; and opencode --version; and pi --version; and herdr --version\"'
+                  su - testuser -c 'herdr integration status' > /tmp/integrations
+                  for agent in claude codex antigravity-cli opencode pi; do
+                    grep -q \"^\$agent: current\" /tmp/integrations
+                  done
+                  # A partial run must leave unselected agents alone.
+                  mv /home/testuser/.codex/hooks.json /tmp/codex-hooks.first
+                  su - testuser -c 'cd /workspace && ./install.sh --ai-tools herdr,antigravity-cli ai'
+                  test ! -e /home/testuser/.codex/hooks.json
+                  # A full rerun keeps the binaries and restores missing registrations.
                   su - testuser -c 'cd /workspace && GITHUB_BRANCH=\"${{ github.head_ref || github.ref_name }}\" ./install.sh ai' | tee /tmp/ai-again.log
-                  for tool in 'Claude Code' Codex OpenCode Pi Herdr; do
+                  for tool in 'Claude Code' Codex 'Antigravity CLI' OpenCode Pi Herdr; do
                     grep -q \"\$tool .* already installed\" /tmp/ai-again.log
                   done
+                  su - testuser -c 'herdr integration status' | cmp /tmp/integrations -
+                  cmp /tmp/codex-hooks.first /home/testuser/.codex/hooks.json
+                  # sudo resets the environment again when run_as_user switches back.
+                  su - testuser -c 'cd /workspace && sudo env \
+                    CLAUDE_CONFIG_DIR=/home/testuser/custom/claude \
+                    CODEX_HOME=/home/testuser/custom/codex \
+                    ANTIGRAVITY_CLI_CONFIG_DIR=\"~/custom/agy\" \
+                    PI_CODING_AGENT_DIR=/home/testuser/custom/pi ./install.sh ai'
+                  test -f /home/testuser/custom/claude/settings.json
+                  test -f /home/testuser/custom/codex/hooks.json
+                  test -f /home/testuser/custom/agy/hooks.json
+                  test -f /home/testuser/custom/pi/extensions/herdr-agent-state.ts
+                  test ! -e /workspace/~
                   ;;
                 *)
                   # all leaves out ai
@@ -264,7 +294,7 @@ jobs:
 
               # So is --ai-tools. printf %q may escape the commas, so read it
               # back the way install.sh does
-              bash -c '. /workspace/setup.conf && test \"\$AI_TOOLS\" = claude,codex,opencode,pi,herdr'
+              bash -c '. /workspace/setup.conf && test \"\$AI_TOOLS\" = claude,codex,antigravity-cli,opencode,pi,herdr'
               su - testuser -c 'cd /workspace && GITHUB_BRANCH=\"${{ github.head_ref || github.ref_name }}\" ./install.sh --ai-tools claude,pi --save-config'
               bash -c '. /workspace/setup.conf && test \"\$AI_TOOLS\" = claude,pi'
             "
@@ -399,7 +429,7 @@ jobs:
               grep -q 'Upgrading Go from go1.22.0' /tmp/upgrade.log
               # (set -e ignores a pipeline negated with !, so check explicitly)
               if su - testuser -c 'go version' | grep -q go1.22.0; then exit 1; fi
-              for tool in Neovim LazyGit Bottom NVM Node.js Deno 'Claude Code' Codex OpenCode Pi Herdr; do
+              for tool in Neovim LazyGit Bottom NVM Node.js Deno 'Claude Code' Codex 'Antigravity CLI' OpenCode Pi Herdr; do
                 grep -q \"\$tool .* is up to date\" /tmp/upgrade.log
               done
               grep -q 'Mononoki Nerd Font v.* is up to date' /tmp/upgrade.log
@@ -423,6 +453,106 @@ jobs:
       - name: Check script syntax
         run: |
           for f in install.sh .install/lib/*.sh .install/modules/*.sh; do bash -n "$f"; done
+
+      - name: Check Herdr selection and compatibility on Bash 4.3
+        shell: bash
+        run: |
+          # Bash before 4.4 treats empty arrays as unbound under set -u.
+          docker run --rm --network none -i -w /src \
+            -v "$PWD/install.sh:/src/install.sh:ro" -v "$PWD/.install:/src/.install:ro" \
+            bash:4.3.48 bash -se <<'BASH'
+          source ./install.sh
+          test_home=$(mktemp -d)
+          get_user_home() { echo "$test_home"; }
+          update_path() { :; }
+          install_antigravity_cli() { touch "$test_home/installed-agy"; }
+          install_herdr() { die "Unexpected Herdr replacement"; }
+          mkdir -p "$test_home/.local/bin"
+          cat > "$test_home/.local/bin/herdr" <<'EOF'
+          #!/bin/sh
+          case "$*" in
+            --version) echo 'herdr 0.7.0' ;;
+            'integration status') echo 'claude: not installed' ;;
+            'integration install claude') touch "$(dirname "$0")/claude-hook" ;;
+            *) exit 2 ;;
+          esac
+          EOF
+          chmod +x "$test_home/.local/bin/herdr"
+          printf 'AI_TOOLS=herdr\n' > "$CONFIG_FILE"
+          load_config
+          test "${CONFIG[AI_TOOLS]}" = herdr
+          install_ai_stack
+          test ! -e "$test_home/.local/bin/claude-hook"
+
+          CONFIG[AI_TOOLS]=antigravity-cli,herdr
+          if (install_ai_stack) > "$test_home/log" 2>&1; then exit 1; fi
+          test ! -e "$test_home/installed-agy"
+          grep -q 'antigravity-cli.*--upgrade' "$test_home/log"
+
+          # The same release is compatible when only Claude is selected.
+          install_claude_code() { :; }
+          CONFIG[AI_TOOLS]=herdr,claude
+          install_ai_stack
+          test -f "$test_home/.local/bin/claude-hook"
+          BASH
+
+      - name: Expand Herdr overrides in the target user's home
+        shell: bash
+        run: |
+          source ./install.sh
+          test_root=$(mktemp -d)
+          trap 'rm -rf "$test_root"' EXIT
+          cd "$test_root"
+          get_user_home() { echo "$test_root/target"; }
+          run_as_user() { env -i HOME="$(get_user_home)" PATH=/usr/bin:/bin "$@"; }
+          mkdir -p target/.local/bin
+          cat > target/.local/bin/herdr <<'EOF'
+          #!/bin/bash
+          set -eu
+          test "$CLAUDE_CONFIG_DIR" = "$HOME/claude config"$'\n'
+          test "$CODEX_HOME" = "$HOME"
+          test "$ANTIGRAVITY_CLI_CONFIG_DIR" = "$HOME/custom/agy"
+          test "$PI_CODING_AGENT_DIR" = "$HOME/custom/pi"$'\n\n'
+          case "$3" in
+            claude) test -d "$CLAUDE_CONFIG_DIR" ;;
+            antigravity-cli) test -d "$ANTIGRAVITY_CLI_CONFIG_DIR" ;;
+            pi) test -d "$PI_CODING_AGENT_DIR/extensions" ;;
+          esac
+          EOF
+          chmod +x target/.local/bin/herdr
+          export CLAUDE_CONFIG_DIR=$'~/claude config\n' CODEX_HOME='~'
+          export ANTIGRAVITY_CLI_CONFIG_DIR='~/custom/agy' PI_CODING_AGENT_DIR=$'~/custom/pi\n\n'
+          install_herdr_integrations claude codex antigravity-cli pi
+          test ! -e './~'
+          test ! -e 'target/claude config'
+          test ! -e target/custom/pi
+
+      - name: Reject a corrupt Antigravity upgrade before replacing agy
+        shell: bash
+        run: |
+          set -u
+          source ./install.sh
+          test_home=$(mktemp -d)
+          trap 'rm -rf "$test_home"' EXIT
+          get_user_home() { echo "$test_home"; }
+          mkdir -p "$test_home/.local/bin"
+          printf '#!/bin/sh\necho 1.0.0\n' > "$test_home/.local/bin/agy"
+          chmod +x "$test_home/.local/bin/agy"
+          curl() {
+            case "$*" in
+              *manifests/*) printf '{"version":"2.0.0","url":"https://example.invalid/agy","sha512":"%0128d"}\n' 0 ;;
+              *) echo corrupt > "${!#}" ;;
+            esac
+          }
+          CONFIG[AI_TOOLS]=antigravity-cli
+          CONFIG[UPGRADE]=true
+          set +e
+          (set -e; install_ai_stack) > "$test_home/log" 2>&1
+          result=$?
+          set -e
+          test "$result" -ne 0
+          grep -q 'SHA-512 mismatch' "$test_home/log"
+          test "$("$test_home/.local/bin/agy" --version)" = 1.0.0
 
       - name: Test legacy tmux auto-attach in Fish
         shell: bash

@@ -46,7 +46,7 @@ NOTES:
     - 'editor' installs system-wide tools (Neovim, LazyGit, Bottom)
     - 'config' installs user-specific configurations (AstroNvim config)
     - 'font' goes on the machine that runs your terminal, not one you SSH into
-    - 'ai' installs Codex, OpenCode and Pi with npm, so it needs 'node'
+    - 'ai' installs standalone agents and configures integrations when Herdr is selected
     - When running as root or with sudo, configs are installed to the original user's home
 EOF
 }
