@@ -1,14 +1,10 @@
-// Use the same MCP SDK as the pinned REA distribution.
 import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { Server } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import config from "./opencode.json" with { type: "json" };
-
-const require = createRequire("/usr/local/lib/node_modules/rea-agents/package.json");
-const { Client } = require("@modelcontextprotocol/client");
-const { StdioClientTransport } = require("@modelcontextprotocol/client/stdio");
-const { Server } = require("@modelcontextprotocol/server");
-const { StdioServerTransport } = require("@modelcontextprotocol/server/stdio");
 
 const readResult = {
   name: "read_result",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-const require = createRequire("/usr/local/lib/node_modules/rea-agents/package.json");
+const require = createRequire("/opt/artifact-workbench/package.json");
 const { Client } = require("@modelcontextprotocol/client");
 const { StdioClientTransport } = require("@modelcontextprotocol/client/stdio");
 const { command: [command, ...args], environment } = require(process.env.OPENCODE_CONFIG).mcp.rea;
@@ -15,7 +15,7 @@ if env | grep -qE '^(OPENAI_API_KEY|ANTHROPIC_API_KEY|OPENROUTER_API_KEY|OPENCOD
   touch /tmp/unexpected-credentials
 fi
 touch /tmp/checked-environment
-exec /usr/local/bin/rea "$@"
+exec /opt/artifact-workbench/node_modules/.bin/rea "$@"
 `, { mode: 0o700 });
 const env = { ...process.env, ...environment, PATH: bin + ":" + process.env.PATH,
   OPENCODE_CONFIG_CONTENT: "fixture" };
