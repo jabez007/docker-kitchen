@@ -1,5 +1,6 @@
 // Use the same MCP SDK as the pinned REA distribution.
 import { randomUUID } from "node:crypto";
+import { realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import config from "./opencode.json" with { type: "json" };
 
@@ -49,23 +50,67 @@ function pageResult(result) {
   return readPage({ result_id, page: 1 });
 }
 
+// Hide snapshot, overwrite and alternate document inputs. The same set of
+// fields controls both the advertised schema and every incoming request.
+const fields = new Map([
+  ["open_binary", ["path", "provider_id"]],
+  ["close_binary", []],
+  ["list_names", ["address", "detail"]],
+  ["list_procedures", ["detail"]],
+  ["find_xrefs_to_name", ["name"]],
+  ["inspect_native_exports", ["path", "detail"]],
+  ["inspect_pe_imports", ["path", "max_dlls", "max_functions"]],
+]);
+
+function caseTool({ name, description, inputSchema }) {
+  const properties = Object.fromEntries(
+    Object.entries(inputSchema.properties).filter(([key]) => fields.get(name).includes(key)),
+  );
+  if (name === "open_binary") properties.provider_id = { type: "string", enum: ["ghidra"] };
+  const schema = { type: "object", properties, additionalProperties: false };
+  if (inputSchema.required) schema.required = inputSchema.required;
+  return { name, description, inputSchema: schema };
+}
+
+function isCaseFile(path) {
+  if (typeof path !== "string" || !path.startsWith("/case/input/")) return false;
+  try {
+    // Require a canonical path so a symlink cannot redirect a tool call.
+    return realpathSync.native(path) === path && statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function accepts(tool, args) {
+  const { properties } = tool.inputSchema;
+  if (Object.keys(args).some(key => !Object.hasOwn(properties, key))) return false;
+  if (Object.hasOwn(properties, "path") && !isCaseFile(args.path)) return false;
+  return !Object.hasOwn(args, "provider_id") || args.provider_id === "ghidra";
+}
+
 const identity = { name: "artifact-workbench", version: "1" };
 const client = new Client(identity);
+const { GHIDRA_INSTALL_DIR, JAVA_HOME, REA_GHIDRA_CHECKPOINT_DIR, REA_MCP_TOOL_FAMILIES } = process.env;
 await client.connect(new StdioClientTransport({
-  command: "rea", args: ["mcp"], env: process.env,
+  command: "rea", args: ["mcp"],
+  env: { GHIDRA_INSTALL_DIR, JAVA_HOME, REA_GHIDRA_CHECKPOINT_DIR, REA_MCP_TOOL_FAMILIES },
 }));
 const catalog = await client.listTools();
 const tools = catalog.tools
-  .filter(tool => config.permission["rea_" + tool.name] === "allow")
-  // Large calls return a page instead of the upstream structured result.
-  .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  .filter(({ name }) => fields.has(name) && config.permission["rea_" + name] === "allow")
+  .map(caseTool);
 
 const server = new Server(identity, { capabilities: { tools: {} } });
 server.setRequestHandler("tools/list", async () => ({ tools: [...tools, readResult] }));
 server.setRequestHandler("tools/call", async (request, context) => {
   const { name, arguments: args = {} } = request.params;
   if (name === readResult.name) return readPage(args);
-  if (!tools.some(tool => tool.name === name)) return reply("Tool unavailable.", true);
+  const tool = tools.find(tool => tool.name === name);
+  if (!tool || !accepts(tool, args)) {
+    return reply("Case policy requires an allowed tool and regular files under /case/input/. Snapshots are disabled.", true);
+  }
+  if (name === "open_binary") args.provider_id = "ghidra";
   const result = await client.callTool({ name, arguments: args }, {
     signal: context.signal, timeout: 120000,
   });

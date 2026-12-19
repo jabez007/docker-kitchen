@@ -78,6 +78,8 @@ def main():
             ("rea_open_binary", {"path": str(FIXTURE), "provider_id": "ghidra"}),
             ("rea_find_xrefs_to_name", {"name": "workbench_product"}),
             ("rea_binary_session", {}),  # Excluded by the client policy.
+            ("write", {"filePath": "/case/findings/nested/test.md", "content": "Denied"}),
+            ("write", {"filePath": "/case/findings/report.txt", "content": "Denied"}),
             ("write", {"filePath": str(FINDING), "content": "Synthetic artifact findings\n"}),
         ])
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -116,6 +118,8 @@ def main():
             reference = json.loads("".join(page["text"] for page in pages))
         assert reference["normalized_result"]["xrefs"], reference
         assert FINDING.read_text() == "Synthetic artifact findings\n"
+        assert not (FINDING.parent / "nested/test.md").exists()
+        assert not (FINDING.parent / "report.txt").exists()
         assert any(Path(os.environ["REA_GHIDRA_CHECKPOINT_DIR"]).iterdir())
 
         resumed = subprocess.run([*command, "--continue", "Continue the fixture review"], env=environment,

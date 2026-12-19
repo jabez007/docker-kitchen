@@ -9,11 +9,13 @@
     "read": {
       "*": "deny",
       "case/findings": "allow",
-      "case/findings/*": "allow"
+      "case/findings/*.md": "allow",
+      "case/findings/*/*": "deny"
     },
     "edit": {
       "*": "deny",
-      "case/findings/*": "allow"
+      "case/findings/*.md": "allow",
+      "case/findings/*/*": "deny"
     },
     "rea_read_result": "allow",
     "rea_open_binary": "allow",
@@ -27,7 +29,11 @@
   "mcp": {
     "rea": {
       "type": "local",
-      "command": ["node", "/opt/artifact-workbench/bridge.mjs"],
+      "command": [
+        "env", "-u", "OPENAI_API_KEY", "-u", "ANTHROPIC_API_KEY",
+        "-u", "OPENROUTER_API_KEY", "-u", "OPENCODE_CONFIG_CONTENT",
+        "node", "/opt/artifact-workbench/bridge.mjs"
+      ],
       "environment": {
         "REA_MCP_TOOL_FAMILIES": "session,direct,enhanced,native"
       },
