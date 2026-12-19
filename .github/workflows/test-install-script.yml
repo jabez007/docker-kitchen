@@ -168,13 +168,12 @@ jobs:
             -e GITHUB_BRANCH="${{ github.head_ref || github.ref_name }}" \
             ${{ matrix.test-case.os }} \
             bash -c "
-              set -e
-              set -x  # Enable debug output
+              set -exo pipefail
               
               if command -v apt >/dev/null 2>&1; then
                 apt update && apt install -y sudo curl git
               elif command -v dnf >/dev/null 2>&1; then
-                dnf install -y sudo curl git
+                dnf install -y sudo curl git diffutils
               elif command -v pacman >/dev/null 2>&1; then
                 pacman -Sy --noconfirm sudo curl git
               fi
