@@ -41,7 +41,7 @@ RUN ghidra_version=12.2 && \
   rm /tmp/ghidra.zip
 
 # Copy the workbench configuration into the image
-COPY opencode.json case-instructions.md /opt/artifact-workbench/
+COPY opencode.json case-instructions.md bridge.mjs /opt/artifact-workbench/
 ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
   REA_GHIDRA_CHECKPOINT_DIR=/home/ubuntu/ghidra-checkpoints \
   OPENCODE_CONFIG=/opt/artifact-workbench/opencode.json \

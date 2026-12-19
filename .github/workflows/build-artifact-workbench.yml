@@ -38,7 +38,7 @@ jobs:
             --mount "type=bind,source=$fixture_dir,target=/case/input,readonly" \
             --mount "type=bind,source=$PWD/artifact-workbench/test/smoke.py,target=/smoke.py,readonly" \
             --entrypoint python3 artifact-workbench:local /smoke.py
-      - name: Verify interactive startup
+      - name: Verify interactive startup and paged PE imports
         working-directory: artifact-workbench
         run: |
           WORKBENCH_CASE=$(mktemp -d)
@@ -47,3 +47,5 @@ jobs:
           mkdir "$WORKBENCH_CASE"/{input,state,findings}
           sudo chown 1000:1000 "$WORKBENCH_CASE"/{state,findings}
           python3 test/interactive.py
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$WORKBENCH_CASE/input/fixture.exe" test/fixture.go
+          docker compose run --rm -T -v "$PWD/test:/tests:ro" --entrypoint node workbench /tests/results.mjs

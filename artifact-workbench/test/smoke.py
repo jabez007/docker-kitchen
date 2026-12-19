@@ -18,29 +18,34 @@ EXPECTED_REA_TOOLS = {
     "rea_list_names",
     "rea_list_procedures",
     "rea_open_binary",
+    "rea_read_result",
 }
 
 
-class FixtureModel(BaseHTTPRequestHandler):
-    offered_tools = []
+def next_page(message):
+    if message["role"] != "tool" or not isinstance(message["content"], str):
+        return None
+    try:
+        result = json.loads(message["content"])
+    except json.JSONDecodeError:
+        return None
+    if isinstance(result, dict) and "result_id" in result and result["page"] < result["pages"]:
+        return "rea_read_result", {"result_id": result["result_id"], "page": result["page"] + 1}
+    return None
 
+
+class FixtureModel(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         names = {tool["function"]["name"] for tool in request.get("tools", [])}
+        call = None
         if names:
-            self.offered_tools.append(names)
-            steps = [
-                ("rea_open_binary", {"path": str(FIXTURE), "provider_id": "ghidra"}),
-                ("rea_find_xrefs_to_name", {"name": "workbench_product"}),
-                ("rea_binary_session", {}),  # Harmless server tool excluded by the client policy.
-                ("write", {"filePath": str(FINDING), "content": "Synthetic artifact findings\n"}),
-            ]
-            step = len(self.offered_tools) - 1
-        else:
-            step, steps = 0, []
+            self.server.offered_tools.append(names)
+            call = next_page(request["messages"][-1]) or next(self.server.steps, None)
 
-        if step < len(steps):
-            name, arguments = steps[step]
+        if call:
+            step = len(self.server.offered_tools)
+            name, arguments = call
             delta = {"tool_calls": [{"index": 0, "id": f"call_{step}", "type": "function",
                                      "function": {"name": name, "arguments": json.dumps(arguments)}}]}
             reason = "tool_calls"
@@ -68,6 +73,13 @@ def main():
         raise AssertionError("Fixture mount is writable")
 
     with ThreadingHTTPServer(("127.0.0.1", 0), FixtureModel) as server:
+        server.offered_tools = []
+        server.steps = iter([
+            ("rea_open_binary", {"path": str(FIXTURE), "provider_id": "ghidra"}),
+            ("rea_find_xrefs_to_name", {"name": "workbench_product"}),
+            ("rea_binary_session", {}),  # Excluded by the client policy.
+            ("write", {"filePath": str(FINDING), "content": "Synthetic artifact findings\n"}),
+        ])
         threading.Thread(target=server.serve_forever, daemon=True).start()
         model = {
             "enabled_providers": ["fixture"],
@@ -83,8 +95,8 @@ def main():
         run = subprocess.run([*command, "Review the fixture and save the findings"], env=environment,
                              capture_output=True, text=True, timeout=150)
         assert run.returncode == 0, run.stderr + run.stdout
-        assert len(FixtureModel.offered_tools) >= 5, run.stdout
-        for offered in FixtureModel.offered_tools:
+        assert len(server.offered_tools) >= 5, run.stdout
+        for offered in server.offered_tools:
             assert {name for name in offered if name.startswith("rea_")} == EXPECTED_REA_TOOLS, offered
             assert offered.isdisjoint({"bash", "webfetch", "websearch"}), offered
 
@@ -95,6 +107,13 @@ def main():
         assert "rea_open_binary" in successful, run.stdout
         assert "write" in successful, run.stdout
         reference = json.loads(successful["rea_find_xrefs_to_name"]["output"])
+        if "result_id" in reference:
+            pages = [reference] + [
+                json.loads(event["part"]["state"]["output"]) for event in events
+                if event["type"] == "tool_use" and event["part"]["tool"] == "rea_read_result"
+            ]
+            assert len(pages) == reference["pages"]
+            reference = json.loads("".join(page["text"] for page in pages))
         assert reference["normalized_result"]["xrefs"], reference
         assert FINDING.read_text() == "Synthetic artifact findings\n"
         assert any(Path(os.environ["REA_GHIDRA_CHECKPOINT_DIR"]).iterdir())

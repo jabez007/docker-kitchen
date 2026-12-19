@@ -15,6 +15,7 @@
       "*": "deny",
       "case/findings/*": "allow"
     },
+    "rea_read_result": "allow",
     "rea_open_binary": "allow",
     "rea_close_binary": "allow",
     "rea_list_names": "allow",
@@ -26,7 +27,7 @@
   "mcp": {
     "rea": {
       "type": "local",
-      "command": ["rea", "mcp"],
+      "command": ["node", "/opt/artifact-workbench/bridge.mjs"],
       "environment": {
         "REA_MCP_TOOL_FAMILIES": "session,direct,enhanced,native"
       },
