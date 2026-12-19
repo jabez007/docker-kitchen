@@ -1,0 +1,9 @@
+services:
+  workbench:
+    image: ${WORKBENCH_TEST_IMAGE:-artifact-workbench:local}
+    network_mode: none
+    environment:
+      OPENAI_API_KEY: fixture
+      ANTHROPIC_API_KEY: fixture
+      OPENROUTER_API_KEY: fixture
+      OPENCODE_DISABLE_MODELS_FETCH: "1"

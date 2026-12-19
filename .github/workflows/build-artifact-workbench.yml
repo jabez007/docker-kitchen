@@ -38,3 +38,12 @@ jobs:
             --mount "type=bind,source=$fixture_dir,target=/case/input,readonly" \
             --mount "type=bind,source=$PWD/artifact-workbench/test/smoke.py,target=/smoke.py,readonly" \
             --entrypoint python3 artifact-workbench:local /smoke.py
+      - name: Verify interactive startup
+        working-directory: artifact-workbench
+        run: |
+          WORKBENCH_CASE=$(mktemp -d)
+          export WORKBENCH_CASE
+          export COMPOSE_FILE=compose.yaml:test/offline.yaml
+          mkdir "$WORKBENCH_CASE"/{input,state,findings}
+          sudo chown 1000:1000 "$WORKBENCH_CASE"/{state,findings}
+          python3 test/interactive.py

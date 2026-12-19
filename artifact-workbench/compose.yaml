@@ -11,8 +11,12 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 8g
     pids_limit: 512
-    tmpfs: [/tmp]
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev
+      # OpenTUI loads its native renderer from TMPDIR.
+      - /run/opencode:exec,nosuid,nodev,uid=1000,gid=1000,mode=0700,size=128m
     environment:
+      TMPDIR: /run/opencode
       OPENAI_API_KEY:
       ANTHROPIC_API_KEY:
       OPENROUTER_API_KEY:
