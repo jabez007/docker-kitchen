@@ -6,24 +6,62 @@ on:
       - main
       - master
     paths:
-      - "meshtastic-bbs/Dockerfile"
-      - "meshtastic-bbs/*.sh"
+      - "meshtastic-bbs/bbs-ref"
+      - "meshtastic-bbs/bbs_config.ini"
+      - ".github/shared/docker/**"
+      - ".github/workflows/build-meshtastic-bbs.yml"
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
+
+      - name: Read which version of the BBS to build
+        id: bbs
+        run: echo "ref=$(cat meshtastic-bbs/bbs-ref)" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Checkout the BBS
+        uses: actions/checkout@v4
+        with:
+          repository: jabez007/TC2-BBS-Mesh
+          ref: ${{ steps.bbs.outputs.ref }}
+          path: TC2-BBS-Mesh
 
       - name: See which repo we just cloned
         if: ${{ vars.pipeline_debug == 'true' }}
-        run: ls -alh
+        run: ls -alh . TC2-BBS-Mesh
         shell: bash
 
-      - uses: jabez007/docker-kitchen/.github/shared/docker@master
+      # The local copy, so changes to the shared action are tested with the PR
+      - uses: ./.github/shared/docker
         with:
-          context: ./meshtastic-bbs
+          context: ./TC2-BBS-Mesh
+          file: ./TC2-BBS-Mesh/docker/Dockerfile
           image-name: jabez07/meshtastic-bbs
           tag: latest
           debug: ${{ vars.pipeline_debug }}
+
+      # The driver stub needs no radio. Everything else is what the Pi runs.
+      - name: Check that the container becomes healthy and stops cleanly
+        run: |
+          mkdir -m 777 config
+          sed 's/^\[interface\]/&\ndriver = meshcore_stub/' meshtastic-bbs/bbs_config.ini > config/config.ini
+          docker load < /tmp/jabez07__meshtastic-bbs.tar
+          docker run -d --name bbs -v "$PWD/config:/home/mesh/bbs/config" jabez07/meshtastic-bbs:latest
+
+          for _ in $(seq 24); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' bbs)
+            [ "$health" = healthy ] && break
+            sleep 5
+          done
+          docker logs bbs
+          docker inspect --format '{{json .State.Health}}' bbs
+          [ "$health" = healthy ]
+
+          docker stop bbs
+          [ "$(docker inspect --format '{{.State.ExitCode}}' bbs)" = 0 ]
+          test -s config/bbs.db
+        shell: bash

@@ -17,6 +17,9 @@ inputs:
   context:
     description: ""
     default: .
+  file:
+    required: false
+    description: "Path to the Dockerfile, when it isn't at the root of the context"
   build-contexts:
     required: false
     description: "Extra named build contexts, one name=path per line"
@@ -127,6 +130,7 @@ runs:
         platforms: ${{ inputs.platforms }}
         build-args: ${{ inputs.build-args }}
         context: ${{ inputs.context }}
+        file: ${{ inputs.file }}
         build-contexts: ${{ inputs.build-contexts }}
         push: true
         # GITHUB_REPOSITORY = The owner and repository name. For example, octocat/Hello-World.
@@ -141,6 +145,7 @@ runs:
       with:
         build-args: ${{ inputs.build-args }}
         context: ${{ inputs.context }}
+        file: ${{ inputs.file }}
         build-contexts: ${{ inputs.build-contexts }}
         tags: ${{ steps.image_name.outputs.name_of_image }}:${{ steps.image_tags.outputs.tag_for_export }}
         outputs: type=docker,dest=/tmp/${{ steps.image_name.outputs.name_of_export }}.tar

@@ -6,9 +6,7 @@ on:
       - main
       - master
     paths:
-      - "meshtastic-bbs/Dockerfile"
-      - "meshtastic-bbs/*.py"
-      - "meshtastic-bbs/*.sh"
+      - "meshtastic-bbs/bbs-ref"
   workflow_dispatch:
 
 jobs:
@@ -18,15 +16,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Read which version of the BBS to build
+        id: bbs
+        run: echo "ref=$(cat meshtastic-bbs/bbs-ref)" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Checkout the BBS
+        uses: actions/checkout@v4
+        with:
+          repository: jabez007/TC2-BBS-Mesh
+          ref: ${{ steps.bbs.outputs.ref }}
+          path: TC2-BBS-Mesh
+
       - name: See which repo we just cloned
         if: ${{ vars.pipeline_debug == 'true' }}
-        run: ls -alh
+        run: ls -alh . TC2-BBS-Mesh
         shell: bash
 
       - name: Build and push to DockerHub
-        uses: jabez007/docker-kitchen/.github/shared/docker@master
+        uses: ./.github/shared/docker
         with:
-          context: ./meshtastic-bbs
+          context: ./TC2-BBS-Mesh
+          file: ./TC2-BBS-Mesh/docker/Dockerfile
           image-name: ${{ vars.DOCKER_USERNAME }}/meshtastic-bbs
           description: A portable installation for the Meshtastic version of TC²-BBS
           tag: latest
@@ -45,15 +56,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Read which version of the BBS to build
+        id: bbs
+        run: echo "ref=$(cat meshtastic-bbs/bbs-ref)" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Checkout the BBS
+        uses: actions/checkout@v4
+        with:
+          repository: jabez007/TC2-BBS-Mesh
+          ref: ${{ steps.bbs.outputs.ref }}
+          path: TC2-BBS-Mesh
+
       - name: See which repo we just cloned
         if: ${{ vars.pipeline_debug == 'true' }}
-        run: ls -alh
+        run: ls -alh . TC2-BBS-Mesh
         shell: bash
 
       - name: Build and push to GHCR
-        uses: jabez007/docker-kitchen/.github/shared/ghcr@master
+        uses: ./.github/shared/ghcr
         with:
-          context: ./meshtastic-bbs
+          context: ./TC2-BBS-Mesh
+          file: ./TC2-BBS-Mesh/docker/Dockerfile
           image-name: jabez007/meshtastic-bbs
           description: A portable installation for the Meshtastic version of TC²-BBS
           tag: latest
