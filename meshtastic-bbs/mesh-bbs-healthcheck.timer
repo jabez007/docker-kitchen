@@ -1,8 +1,7 @@
 # /etc/systemd/system
 [Unit]
+# No Requires=mesh-bbs.service: that stops this timer whenever the BBS fails
 Description=Timer for mesh-bbs health checks
-Requires=mesh-bbs.service
-After=mesh-bbs.service
 
 [Timer]
 OnBootSec=2min

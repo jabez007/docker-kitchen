@@ -1,23 +1,25 @@
 # /etc/systemd/system
 [Unit]
 Description=Dockerized Meshtastic version of TC²-BBS
-BindsTo=docker.service
-After=docker.service
-Requires=meshtasticd.service
-After=meshtasticd.service
+# Wants, not Requires or BindsTo. With those, a failed start of meshtasticd or
+# a stop of Docker also stops the BBS, and nothing starts it again. With Wants,
+# Restart= below keeps trying until both are back.
+Wants=docker.service meshtasticd.service
+After=docker.service meshtasticd.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-TimeoutStartSec=60
+TimeoutStartSec=180
 TimeoutStopSec=30
 Restart=always
 RestartSec=5
 WorkingDirectory=/etc/TC2-BBS-mesh
 
-# Make sure to have the latest of the Docker image
 ExecStartPre=-/usr/bin/docker kill %n
 ExecStartPre=-/usr/bin/docker rm %n
-ExecStartPre=/usr/bin/docker pull jabez07/meshtastic-bbs:latest
+# Get the latest image if the network is up, otherwise run the one we have
+ExecStartPre=-/usr/bin/timeout 120 /usr/bin/docker pull jabez07/meshtastic-bbs:latest
 
 # Main container start
 ExecStart=/usr/bin/docker run --rm --name %n --network=host --volume ./config:/home/mesh/bbs/config jabez07/meshtastic-bbs:latest
