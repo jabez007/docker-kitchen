@@ -2,8 +2,12 @@
 
 This project sets up a Meshtastic-based bulletin board system (BBS) on a Raspberry Pi with a LoRa hat.
 It includes example configurations for `meshtasticd` and the BBS,
-the Dockerfile for the container that will be running the TC2-BBS-mesh,
 and service files for managing the dockerized BBS with `systemd`.
+
+The BBS itself, its Dockerfile, and its healthcheck live in
+[TC2-BBS-Mesh](https://github.com/jabez007/TC2-BBS-Mesh).
+The workflows here build the image from the commit or tag named in `bbs-ref`.
+To release a new version of the BBS, change `bbs-ref` and merge it to `master`.
 
 ## Features
 
@@ -11,7 +15,7 @@ and service files for managing the dockerized BBS with `systemd`.
 - Provides configurations for `meshtasticd`, the LoRa radio, and the BBS.
 - Deploys the BBS in a Docker container with robust health monitoring.
 - Includes a `systemd` service for automatic management with health-based restarts.
-- Advanced healthcheck system that monitors both Meshtastic connectivity and process health.
+- Healthcheck that reports whether the BBS is running and connected to its radio.
 - Automatic container recovery and restart capabilities.
 
 ## Prerequisites
@@ -133,29 +137,34 @@ The project includes a comprehensive health monitoring system to ensure reliable
 
 ### Docker Health Check
 
-The Docker container includes a built-in healthcheck that runs every 20 seconds and performs:
+The BBS watches its own radio connection and writes the result to a heartbeat file.
+Every 20 seconds the container's healthcheck reads that file.
+The container is unhealthy when the BBS has no radio connection
+or has stopped updating the file because it hung.
 
-- **Meshtastic Connection Test**: Establishes a TCP connection to meshtasticd and tests bidirectional communication
-- **Process Health Check**: Verifies the BBS server process is running and responsive
-- **Multiple Retry Logic**: Attempts connection tests up to 3 times before failing
+The healthcheck never connects to the radio.
+meshtasticd accepts one client at a time, so a second connection disconnects the BBS.
+The same applies to the phone app and the Python CLI when they connect over the network.
 
 ### systemd Health Monitoring
 
-A systemd timer (`mesh-bbs-healthcheck.timer`) runs every 15 seconds (with a 2-minute delay after boot) to:
-
-- Monitor the Docker container's health status
-- Automatically restart the service if the container becomes unhealthy
-- Handle cases where the container goes missing while the service is active
-- Log all health check actions to the system journal
+Docker doesn't restart unhealthy containers, so a systemd timer (`mesh-bbs-healthcheck.timer`) does.
+Every 15 seconds, starting 2 minutes after boot, it restarts the BBS if the container is unhealthy.
+It does nothing while the BBS is stopped, and it logs each restart to the system journal.
 
 ### Service Configuration
 
-The main service (`mesh-bbs.service`) includes:
+The main service (`mesh-bbs.service`):
 
-- Automatic restart on failure with exponential backoff
-- Proper dependency management (requires meshtasticd and Docker)
-- Container cleanup and image updates on startup
-- Graceful shutdown handling
+- Restarts 5 seconds after the container exits for any reason.
+- Keeps trying if meshtasticd or Docker is down, and recovers when they return.
+- Pulls the latest image on each start, and runs the image it already has if that fails.
+
+The service starts Docker if it isn't running, so stop the BBS before you stop Docker:
+
+```bash
+sudo systemctl stop mesh-bbs.service docker.service docker.socket
+```
 
 ## Monitoring and Troubleshooting
 
@@ -176,7 +185,7 @@ sudo systemctl list-timers mesh-bbs-healthcheck.timer
 
 ```bash
 # Docker container logs
-docker logs mesh-bbs
+docker logs mesh-bbs.service
 
 # systemd service logs
 sudo journalctl -u mesh-bbs.service -f
@@ -194,10 +203,10 @@ You can manually test the health check system:
 
 ```bash
 # Check container health status
-docker inspect --format='{{.State.Health.Status}}' mesh-bbs
+docker inspect --format='{{.State.Health.Status}}' mesh-bbs.service
 
 # Run the health check script directly (if container is running)
-docker exec mesh-bbs /usr/local/bin/healthcheck.py
+docker exec mesh-bbs.service /usr/local/bin/healthcheck.py
 ```
 
 ### Common Issues and Solutions
@@ -224,6 +233,7 @@ docker exec mesh-bbs /usr/local/bin/healthcheck.py
 
 The project includes several configuration files:
 
+- `bbs-ref` - The version of TC2-BBS-Mesh to build
 - `meshtasticd_config.yaml` - Configuration for the Meshtastic daemon
 - `bbs_config.ini` - BBS server configuration
 - `fortunes.txt` - Fortune messages for the BBS
@@ -234,7 +244,7 @@ The project includes several configuration files:
 ## Acknowledgments
 
 - [Meshtastic on Linux-Native](https://meshtastic.org/docs/hardware/devices/linux-native-hardware/)
-- [TC2-BBS-mesh](https://github.com/TheCommsChannel/TC2-BBS-mesh)
+- [TC2-BBS-mesh](https://github.com/TheCommsChannel/TC2-BBS-mesh), the original project
 
 ## License
 
