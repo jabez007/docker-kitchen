@@ -216,6 +216,7 @@ jobs:
                     test -x \"/home/testuser/.local/bin/\$agent\"
                   done
                   test -f /home/testuser/.local/share/pi/*/package.json
+                  su - testuser -c 'cd /workspace && ./install.sh --doctor ai'
                   # Each tool runs from Bash and from Fish
                   su - testuser -c 'bash -i -c \"claude --version && codex --version && agy --version && opencode --version && pi --version && herdr --version\"'
                   su - testuser -c 'fish -c \"claude --version; and codex --version; and agy --version; and opencode --version; and pi --version; and herdr --version\"'

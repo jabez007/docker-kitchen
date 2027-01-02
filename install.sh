@@ -29,7 +29,7 @@ readonly SCRIPT_DIR STATE_DIR PIPED
 LOG_FILE="${STATE_DIR}/setup.log"
 for arg in "$@"; do
     case "$arg" in
-        --dry-run) LOG_FILE="" ;;
+        --doctor | --dry-run) LOG_FILE="" ;;
     esac
 done
 readonly LOG_FILE
@@ -111,7 +111,7 @@ load_module() {
 
 [[ "${LOG_LEVEL:-}" == "DEBUG" ]] && echo "DEBUG: Running on branch '$GITHUB_BRANCH'" >&2
 
-for lib in utils config environment package_manager cli preflight; do
+for lib in utils config environment package_manager cli preflight doctor; do
     load_module "lib/${lib}.sh"
 done
 for component in "${COMPONENT_ORDER[@]}"; do
@@ -132,6 +132,10 @@ main() {
     debug "Selected components: ${SELECTED_COMPONENTS[*]}"
 
     validate_selection
+    if [[ "$MODE" == doctor || "$MODE" == survey ]]; then
+        run_doctor
+        return
+    fi
     detect_environment
     preflight
     if [[ "$MODE" == dry-run ]]; then

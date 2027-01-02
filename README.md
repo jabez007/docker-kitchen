@@ -102,7 +102,25 @@ It cannot predict whether a remote release exists or sudo will grant access.
 
 ```bash
 bash install.sh --dry-run base shell node ai --ai-tools codex,herdr
+bash install.sh --doctor
+bash install.sh --doctor node ai --ai-tools codex,herdr
 ```
+
+With no components, `--doctor` surveys every component and reports problems as warnings.
+Name components to require them. A failed required check returns a nonzero exit status.
+`--doctor all` follows the same exclusions as `all`. Use `--system-wide` to check a
+system-wide Herdr or font installation.
+
+The doctor runs local version and status commands as the target user. It compares
+Go, Node, Deno and agent paths in fresh Bash and Fish sessions when available. A warning about
+a different executable means that the shell can start another copy. Use
+`type -a codex`, for example, to inspect the search order.
+
+Neither mode installs tools, saves configuration or writes `setup.log`. Both
+still read trusted shell code in `setup.conf`. Shell startup scripts and the tools
+the doctor runs can have their own side effects. The doctor does not test provider
+authentication or Docker daemon connectivity. A piped invocation still downloads
+the installer modules into a temporary directory.
 
 #### Advanced Options
 
@@ -320,6 +338,7 @@ SHELL ["fish", "-c"]
 
 - Normal installations write messages to `setup.log` in the script directory when writable. Piped installations use the current directory.
 - Downloads retry transient errors up to three times. After a truncated archive transfer, the installer tries to resume and verifies the full checksum. A mismatch stops the install.
+- After an interruption, run `bash install.sh --doctor` with the affected components before retrying.
 - Use `--debug` flag for verbose output
 - Each component can be installed independently for troubleshooting
 - Re-running skips tools that are already installed (use `--upgrade` to update them)

@@ -12,7 +12,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 unset SUDO_USER XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
 mkdir -p "$HOME" bin
 # Never write to the host, even when a test runs as root in a container.
-sed -i "s|/usr/local|$root/local|g; s|/etc/apt|$root/apt|g" .install/modules/{go,docker,shell}.sh
+sed -i "s|/usr/local|$root/local|g; s|/etc/apt|$root/apt|g" .install/modules/{go,docker,shell}.sh .install/lib/doctor.sh
 source ./install.sh
 get_user_home() { echo "$HOME"; }
 run_as_user() { "$@"; }
@@ -102,7 +102,7 @@ broken_binary() {
 
 check_preflight() {
   install_base_dependencies() { touch "$root/ran-base"; }
-  expect_failure main base --git-name --dry-run
+  expect_failure main base --git-name --doctor
   test ! -e ran-base
   expect_failure main base ai --ai-tools invalid
   test ! -e ran-base
@@ -126,6 +126,48 @@ module_download() {
   test ! -e loader/.install/lib/utils.sh
   test ! -e "$HOME/partial"
   test -z "$(ls -A loader/.install/lib)"
+}
+
+git_doctor() {
+  command_exists() { [[ $1 != nvim ]] && command -v "$1" >/dev/null; }
+  git config --global init.defaultBranch main
+  echo sentinel > setup.log
+  (main --doctor config) > report
+  grep -F PASS report
+  grep -qx sentinel setup.log
+  expect_failure main --doctor --save-config
+  test ! -e setup.conf
+  expect_failure main --doctor --ai-tools codex ai
+  mkdir -p "$HOME/.local/bin"
+  printf '#!/bin/sh\nexit 0\n' > "$HOME/.local/bin/codex"
+  chmod +x "$HOME/.local/bin/codex"
+  (main --doctor ai --ai-tools codex) > report
+  grep -i 'PASS.*codex' report
+  expect_failure main --doctor --dry-run base
+  expect_failure main --dry-run --save-config base
+  test ! -f setup.conf
+  expect_failure main --doctor ai --ai-tools codex,herdr
+  cat > "$HOME/.local/bin/herdr" <<'HERDR'
+#!/bin/sh
+case "$*" in
+  --version) echo "herdr 1.0" ;;
+  'integration status') echo 'codex: current' ;;
+  *) touch "$HOME/unexpected"; exit 1 ;;
+esac
+HERDR
+  chmod +x "$HOME/.local/bin/herdr"
+  (main --doctor ai --ai-tools codex,herdr) > report
+  grep -F 'PASS  Herdr integration for codex' report
+  test ! -e "$HOME/unexpected"
+  grep -qx sentinel setup.log
+}
+
+broken_pyenv() {
+  mkdir -p "$HOME/.pyenv"
+  install_python_build_deps() { :; }
+  configure_bash_pyenv() { :; }
+  configure_fish_pyenv() { :; }
+  expect_failure install_python_stack
 }
 
 docker_key() {
@@ -162,6 +204,12 @@ go_upgrade() {
   update_path() { export PATH="$1:$PATH"; }
   install_go
   cmp go/bin/go local/go/bin/go
+  # The invoking shell still has its old PATH after install.sh exits.
+  PATH="$root/bin:/usr/bin:/bin"
+  printf '#!/bin/sh\nexit 127\n' > bin/go
+  chmod +x bin/go
+  (main --doctor go) > report
+  grep -F 'PASS  Go' report
 }
 
 pi_failure() {
@@ -196,7 +244,7 @@ expect_failure() {
 }
 
 failed=0
-for check in git_defaults late_fish partial_script module_download resume_download broken_binary check_preflight docker_key go_upgrade pi_failure; do
+for check in git_defaults late_fish partial_script module_download resume_download broken_binary check_preflight git_doctor broken_pyenv docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?
