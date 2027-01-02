@@ -455,7 +455,7 @@ jobs:
         run: |
           for f in install.sh .install/lib/*.sh .install/modules/*.sh meshtastic-bbs/install.sh .github/fixtures/installer-reliability.sh; do bash -n "$f"; done
 
-      - name: Test installer failures offline
+      - name: Test failed upgrades and read-only modes offline
         run: bash .github/fixtures/installer-reliability.sh
 
       - name: Check Herdr selection and compatibility on Bash 4.3

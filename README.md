@@ -93,6 +93,17 @@ It leaves out `ai` too. Each agent needs its own account, and you may only want 
 ./install.sh base shell config
 ```
 
+#### Preview and check an installation
+
+Run these commands from a complete checkout. A preview checks the selected tools,
+platform, local prerequisites, user destinations and availability of sudo when needed.
+It prints the installation order without fetching releases or installing packages.
+It cannot predict whether a remote release exists or sudo will grant access.
+
+```bash
+bash install.sh --dry-run base shell node ai --ai-tools codex,herdr
+```
+
 #### Advanced Options
 
 ```bash
@@ -307,7 +318,7 @@ SHELL ["fish", "-c"]
 
 #### Logging and Troubleshooting
 
-- All operations are logged to `setup.log` in the script directory
+- Normal installations write messages to `setup.log` in the script directory when writable. Piped installations use the current directory.
 - Use `--debug` flag for verbose output
 - Each component can be installed independently for troubleshooting
 - Re-running skips tools that are already installed (use `--upgrade` to update them)

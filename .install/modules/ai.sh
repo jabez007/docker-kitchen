@@ -4,16 +4,22 @@
 readonly CLAUDE_RELEASES="https://downloads.claude.ai/claude-code-releases"
 readonly ANTIGRAVITY_RELEASES="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
 
-install_ai_stack() {
-  local tools=() tool with_herdr=false
-  # AI_TOOLS is a comma-separated list; accept spaces too
-  read -ra tools <<<"${CONFIG[AI_TOOLS]//,/ }"
-  [[ ${#tools[@]} -gt 0 ]] || die "AI_TOOLS is empty; name at least one of: ${AI_TOOL_NAMES[*]}"
-  # Keep agents in "$@". Bash 4.3 treats an empty array as unset under set -u.
-  set --
-  for tool in "${tools[@]}"; do
+parse_ai_tools() {
+  local tool
+  read -ra SELECTED_AI_TOOLS <<<"${CONFIG[AI_TOOLS]//,/ }"
+  [[ -n "${SELECTED_AI_TOOLS[0]:-}" ]] || die "AI_TOOLS is empty; name at least one of: ${AI_TOOL_NAMES[*]}"
+  for tool in "${SELECTED_AI_TOOLS[@]}"; do
     [[ " ${AI_TOOL_NAMES[*]} " == *" $tool "* ]] ||
       die "Unknown AI tool: $tool (pick from: ${AI_TOOL_NAMES[*]})"
+  done
+}
+
+install_ai_stack() {
+  local tool with_herdr=false
+  parse_ai_tools
+  # Keep agents in "$@". Bash 4.3 treats an empty array as unset under set -u.
+  set --
+  for tool in "${SELECTED_AI_TOOLS[@]}"; do
     if [[ "$tool" == herdr ]]; then
       with_herdr=true
     else
@@ -21,7 +27,7 @@ install_ai_stack() {
     fi
   done
 
-  info "Installing AI tools (${tools[*]})..."
+  info "Installing AI tools (${SELECTED_AI_TOOLS[*]})..."
   if [[ "$with_herdr" == true ]]; then
     prepare_herdr "$@"
   fi

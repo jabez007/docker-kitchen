@@ -24,7 +24,7 @@ git_defaults() {
   git config --global alias.co custom
   git config --global include.path "$HOME/preferences"
   git config --file "$HOME/preferences" user.name custom
-  parse_arguments --git-name default config
+  CONFIG[GIT_USER_NAME]=default
   setup_git_config
   test "$(git config --global pull.rebase)" = false
   test "$(git config --global alias.co)" = custom
@@ -82,6 +82,22 @@ broken_binary() {
   printf '#!/bin/sh\nexit 0\n' > bin/new
   publish_file run_as_user bin/new "$root/bin/installed"
   cmp bin/new bin/installed
+}
+
+check_preflight() {
+  install_base_dependencies() { touch "$root/ran-base"; }
+  expect_failure main base --git-name --dry-run
+  test ! -e ran-base
+  expect_failure main base ai --ai-tools invalid
+  test ! -e ran-base
+  expect_failure main base font --nerd-font ../bad
+  test ! -e ran-base
+  (main --dry-run ai base --ai-tools codex) > plan
+  grep -F 'base ai' plan
+  test ! -e ran-base
+  uname() { echo unsupported; }
+  expect_failure main base node
+  test ! -e ran-base
 }
 
 module_download() {
@@ -164,7 +180,7 @@ expect_failure() {
 }
 
 failed=0
-for check in git_defaults late_fish partial_script module_download broken_binary docker_key go_upgrade pi_failure; do
+for check in git_defaults late_fish partial_script module_download broken_binary check_preflight docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?

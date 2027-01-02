@@ -28,7 +28,7 @@ log() {
   esac
 
   # Also log to file; an unwritable log (e.g. read-only mount) is not an error
-  if [[ -n "${LOG_FILE:-}" ]]; then
+  if [[ -n "${LOG_FILE:-}" && "${MODE:-install}" == install ]]; then
     echo "[$timestamp] [$level] $message" 2>/dev/null >>"$LOG_FILE" || true
   fi
 }

@@ -14,6 +14,7 @@ $(for comp in "${COMPONENT_ORDER[@]}"; do printf "    %-8s - %s\n" "$comp" "${CO
     all      - Install all components except ai and font
 
 OPTIONS:
+    --dry-run                Validate and list selected components without installing
     --debug, -d              Enable debug output
     --system-wide, -s        Install system-wide where applicable
     --upgrade, -u            Upgrade already installed components
@@ -53,13 +54,24 @@ EOF
 
 # Parse command line arguments into CONFIG and SELECTED_COMPONENTS
 parse_arguments() {
-  debug "parse_arguments called with: $*"
+  MODE=install
   local -A selected=()
   local save=false comp
 
   while [[ $# -gt 0 ]]; do
+    # A missing value must never turn a read-only request into an install.
+    case "$1" in
+    --tmux-session | --starship-preset | --astronvim-repo | --git-name | --git-email | --nerd-font | --ai-tools | --config)
+      case "${2:-}" in --dry-run) die "$1 requires a value before $2" ;; esac
+      ;;
+    esac
     debug "Processing argument: $1"
     case "$1" in
+    --dry-run)
+      [[ "$MODE" == install ]] || die "Specify --dry-run once"
+      MODE=${1#--}
+      shift
+      ;;
     --debug | -d)
       CONFIG["LOG_LEVEL"]=DEBUG
       shift
@@ -141,6 +153,7 @@ parse_arguments() {
   done
 
   if [[ "$save" == "true" ]]; then
+    [[ "$MODE" == install ]] || die "--save-config cannot be used with --$MODE"
     save_config
     exit 0
   fi

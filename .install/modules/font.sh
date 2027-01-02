@@ -20,8 +20,6 @@ nerd_font_installed_version() {
 
 install_nerd_font() (
   local font="${CONFIG[NERD_FONT]}"
-  # The name ends up in a URL and a path
-  [[ "$font" =~ ^[A-Za-z0-9-]+$ ]] || die "Invalid Nerd Font name: $font"
 
   if [[ "$(uname -s)" == "Darwin" ]]; then
     install_nerd_font_cask "$font"
