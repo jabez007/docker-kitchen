@@ -66,10 +66,55 @@ exit 18
 CURL
   chmod +x bin/curl
   nvm_run() { return 1; }
+  install_packages() { :; }
   expect_failure install_node_stack
   test ! -e "$HOME/partial"
   expect_failure install_fisher
   test ! -e "$HOME/partial"
+}
+
+node_dependencies() {
+  local manager installed=false unzip=false expected
+  get_package_manager() { echo "$manager"; }
+  command_exists() {
+    case "$1" in
+    unzip) [[ "$unzip" == true ]] ;;
+    fish) return 1 ;;
+    *) command -v "$1" >/dev/null ;;
+    esac
+  }
+  dpkg() { echo amd64; }
+  dpkg-query() { if [[ "$installed" == true ]]; then echo installed; else echo config-files; fi; }
+  rpm() { [[ "$installed" == true ]]; }
+  pacman() { [[ "$installed" == true ]]; }
+  install_packages() { echo "$*" >> node-steps; }
+  should_install() { [[ "$1" == Node.js ]]; }
+  nvm_run() { if [[ "$1" == 'nvm install --lts' ]]; then echo nvm >> node-steps; fi; }
+  for manager in apt dnf yum pacman brew; do
+    case "$manager" in
+    apt) expected='unzip libatomic1' ;;
+    brew) expected=unzip ;;
+    *) expected='unzip libatomic' ;;
+    esac
+    : > node-steps
+    install_node_stack
+    diff -u <(printf '%s\n' "$expected" nvm) node-steps
+  done
+  unzip=true
+  manager=apt
+  SELECTED_COMPONENTS=(node)
+  export USE_SUDO=false
+  if ((EUID != 0)); then expect_failure preflight; fi
+  : > node-steps
+  install_node_stack
+  diff -u <(printf '%s\n' libatomic1 nvm) node-steps
+  installed=true
+  for manager in apt dnf yum pacman brew; do
+    preflight
+    : > node-steps
+    install_node_stack
+    diff -u <(echo nvm) node-steps
+  done
 }
 
 resume_download() {
@@ -290,7 +335,7 @@ expect_failure() {
 }
 
 failed=0
-for check in git_defaults late_fish partial_script module_download module_permissions resume_download broken_binary tree_permissions check_preflight git_doctor broken_pyenv docker_key go_upgrade pi_failure; do
+for check in git_defaults late_fish partial_script node_dependencies module_download module_permissions resume_download broken_binary tree_permissions check_preflight git_doctor broken_pyenv docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?

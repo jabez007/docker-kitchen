@@ -84,7 +84,7 @@ preflight() {
       require_tools curl
       check_user_destination "$home/.nvm"
       check_user_destination "$home/.deno/bin"
-      if ! command_exists unzip; then packages=true; fi
+      if [[ -n "$(missing_node_packages)" ]]; then packages=true; fi
       ;;
     ai)
       require_tools curl

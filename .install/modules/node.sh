@@ -33,11 +33,30 @@ deno_installed_version() {
   "$deno_bin" --version | awk 'NR==1 {print $2}'
 }
 
+# NVM runs the downloaded Node binary during installation. Minimal Linux
+# images may lack libatomic.so.1 even when curl and unzip are present.
+missing_node_packages() {
+  if ! command_exists unzip; then echo unzip; fi
+  case "$(get_package_manager)" in
+  apt)
+    local arch
+    arch=$(dpkg --print-architecture)
+    [[ $(dpkg-query -W -f='${db:Status-Status}' "libatomic1:$arch" 2>/dev/null) == installed ]] || echo libatomic1
+    ;;
+  dnf | yum) rpm -q "libatomic.$(uname -m)" &>/dev/null || echo libatomic ;;
+  pacman) pacman -Q libatomic &>/dev/null || echo libatomic ;;
+  esac
+}
+
 install_node_stack() {
   info "Installing Node.js stack (NVM, Node, Deno)..."
 
-  local user_home
+  local user_home packages
   user_home=$(get_user_home)
+  mapfile -t packages < <(missing_node_packages)
+  if ((${#packages[@]})); then
+    install_packages "${packages[@]}"
+  fi
 
   # Install NVM. Re-running its installer on an existing install checks out the new tag.
   if should_install NVM nvm_installed_version github_latest_version nvm-sh/nvm; then
@@ -65,9 +84,6 @@ install_node_stack() {
   fi
 
   # Install Deno. A new release replaces the binary in place.
-  if ! command_exists unzip; then
-    install_packages unzip
-  fi
   if should_install Deno deno_installed_version github_latest_version denoland/deno; then
     install_deno
     update_path "$user_home/.deno/bin" "Deno binaries"

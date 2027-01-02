@@ -234,6 +234,9 @@ Use `--upgrade` to update the selected tools.
 
 ##### Node Component
 
+The `node` component installs missing prerequisites before running NVM.
+It uses `unzip` for Deno and installs `libatomic1` on Debian and Ubuntu or `libatomic` on Fedora, CentOS and Arch Linux for Node.js.
+
 - NVM (Node Version Manager)
 - Node.js LTS
 - Deno runtime
