@@ -6,8 +6,12 @@
 # -w for web server support
 # -p for Python CLI installation
 
+set -euo pipefail
+
 # Global variables
 MESHTASTIC_VERSION="2.5.15.79da236" # Update this to the desired Meshtastic version
+# SHA-256 of the pinned GitHub release asset. Update both values together.
+MESHTASTIC_SHA256=bee5beca33ad42ba97f5458f32d5ad25a03053007fdb3fe56d03e9dc71a7c26e
 MESHTASTIC_DEB="meshtasticd_${MESHTASTIC_VERSION}_arm64.deb"
 MESHTASTIC_URL="https://github.com/meshtastic/firmware/releases/download/v${MESHTASTIC_VERSION}/${MESHTASTIC_DEB}"
 CONFIG_FILE="/etc/meshtasticd/config.yaml"
@@ -23,7 +27,7 @@ check_root() {
 }
 
 check_tools() {
-    for tool in wget sed; do
+    for tool in wget sed sha256sum dpkg-deb apt raspi-config; do
         if ! command -v "$tool" &>/dev/null; then
             printf "Required tool '%s' is not installed. Please install it and re-run the script.\n" "$tool" >&2
             exit 1
@@ -53,7 +57,8 @@ parse_arguments() {
 
 # Function to update and install necessary system libraries
 install_dependencies() {
-    apt update && apt install -y \
+    apt update
+    apt install -y \
         libgpiod-dev \
         libyaml-cpp-dev \
         libbluetooth-dev \
@@ -74,15 +79,21 @@ install_dependencies() {
 }
 
 # Function to download and install Meshtasticd
-install_meshtasticd() {
-    wget "$MESHTASTIC_URL" -O "/tmp/$MESHTASTIC_DEB"
-    if [[ -f "/tmp/$MESHTASTIC_DEB" ]]; then
-        apt install -y "/tmp/$MESHTASTIC_DEB"
-    else
-        printf "Failed to download Meshtasticd package. Exiting.\n" >&2
+install_meshtasticd() (
+    local tmp_dir package
+    tmp_dir=$(mktemp -d)
+    trap 'rm -rf "$tmp_dir"' EXIT
+    package="$tmp_dir/$MESHTASTIC_DEB"
+    wget --timeout=30 --tries=3 "$MESHTASTIC_URL" -O "$package"
+    printf '%s  %s\n' "$MESHTASTIC_SHA256" "$package" | sha256sum -c -
+    if [[ $(dpkg-deb -f "$package" Package) != meshtasticd ||
+          $(dpkg-deb -f "$package" Version) != "$MESHTASTIC_VERSION" ||
+          $(dpkg-deb -f "$package" Architecture) != arm64 ]]; then
+        echo "Unexpected Meshtastic package metadata" >&2
         exit 1
     fi
-}
+    apt install -y "$package"
+)
 
 # Function to install Meshtastic Python CLI
 install_python_cli() {
@@ -131,8 +142,13 @@ enable_interfaces() {
 
 # Function to restart Meshtasticd service
 restart_service() {
-    systemctl restart meshtasticd
+    if [[ ! -d /run/systemd/system ]]; then
+        echo "systemd is offline. Start and enable meshtasticd after boot."
+        return
+    fi
     systemctl enable meshtasticd
+    systemctl restart meshtasticd
+    systemctl is-active --quiet meshtasticd
 }
 
 # Main function
@@ -144,8 +160,8 @@ main() {
     check_tools
     parse_arguments "$@"
     install_dependencies
-    enable_interfaces
     install_meshtasticd
+    enable_interfaces
     if $INCLUDE_PYTHON_CLI; then
         install_python_cli
     fi
@@ -157,4 +173,6 @@ main() {
     printf "Refer to: https://meshtastic.org/docs/hardware/devices/linux-native-hardware\n"
 }
 
-main "$@"
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

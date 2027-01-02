@@ -5,6 +5,7 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 cp -R .install "$root/"
 cp install.sh "$root/"
+cp meshtastic-bbs/install.sh "$root/pi.sh"
 cd "$root"
 export HOME="$root/home" TMPDIR="$root" PATH="$root/bin:/usr/bin:/bin"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
@@ -96,6 +97,28 @@ go_upgrade() {
   cmp go/bin/go local/go/bin/go
 }
 
+pi_failure() {
+  mkdir -p "$root/systemd"
+  sed -i "s|/run/systemd/system|$root/systemd|" pi.sh
+  source ./pi.sh
+  check_root() { :; }
+  check_tools() { :; }
+  install_dependencies() { :; }
+  enable_interfaces() { :; }
+  wget() { return 8; }
+  apt() { return 100; }
+  systemctl() { return 1; }
+  expect_failure main
+  wget() { echo corrupt > "${!#}"; }
+  apt() { touch "$root/apt-ran"; }
+  expect_failure main
+  test ! -e apt-ran
+  install_meshtasticd() { :; }
+  expect_failure main
+  rmdir "$root/systemd"
+  restart_service
+}
+
 # Checking a function in an if would silently disable errexit in that function.
 expect_failure() {
   set +e
@@ -106,7 +129,7 @@ expect_failure() {
 }
 
 failed=0
-for check in partial_script module_download broken_binary docker_key go_upgrade; do
+for check in partial_script module_download broken_binary docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?

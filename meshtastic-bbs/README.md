@@ -38,14 +38,20 @@ To release a new version of the BBS, change `bbs-ref` and merge it to `master`.
 2. Run the installation script:
 
    ```bash
-   sudo ./install.sh
+   sudo bash ./install.sh
    ```
 
    or, without cloning the repo
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/jabez007/docker-kitchen/master/meshtastic-bbs/install.sh | bash
+   script=$(mktemp) &&
+     curl -fsSL https://raw.githubusercontent.com/jabez007/docker-kitchen/master/meshtastic-bbs/install.sh -o "$script" &&
+     sudo bash "$script"
    ```
+
+   The installer checks the pinned ARM64 package checksum, name, version and architecture before installation.
+   On a running Raspberry Pi, it enables and restarts `meshtasticd` and checks that the service is active.
+   If systemd is offline during an image build, run `sudo systemctl enable --now meshtasticd` after boot.
 
 3. Copy configuration files:
 
