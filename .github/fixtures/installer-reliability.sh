@@ -72,6 +72,22 @@ CURL
   test ! -e "$HOME/partial"
 }
 
+resume_download() {
+  local tries=0
+  curl() {
+    tries=$((tries + 1))
+    case "$tries" in
+    1) echo partial > "${!#}"; return 18 ;;
+    2) [[ " $* " == *" -C - "* ]] || return 1; return 33 ;;
+    3) [[ " $* " != *" -C - "* ]] || return 1; echo complete > "${!#}" ;;
+    *) return 1 ;;
+    esac
+  }
+  download_file https://example.invalid/archive "$root/example.tar.gz"
+  grep -qx complete example.tar.gz
+  test "$tries" = 3
+}
+
 broken_binary() {
   printf '#!/bin/sh\nexit 127\n' > bin/broken
   chmod +x bin/broken
@@ -180,7 +196,7 @@ expect_failure() {
 }
 
 failed=0
-for check in git_defaults late_fish partial_script module_download broken_binary check_preflight docker_key go_upgrade pi_failure; do
+for check in git_defaults late_fish partial_script module_download resume_download broken_binary check_preflight docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?

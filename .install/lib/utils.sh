@@ -176,7 +176,7 @@ update_path() {
 # releases/latest redirect, so it needs neither jq nor an API token.
 github_latest_version() {
   local url
-  url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest") || return 1
+  url=$(fetch_url -I -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest") || return 1
   [[ "$url" == */releases/tag/* ]] || return 1
   echo "${url##*/}"
 }
@@ -189,7 +189,7 @@ github_latest_version() {
 github_release_asset_url() {
   local repo="$1" pattern="$2" tag assets path
   tag=$(github_latest_version "$repo") || return 1
-  assets=$(curl -fsSL "https://github.com/$repo/releases/expanded_assets/$tag" |
+  assets=$(fetch_url "https://github.com/$repo/releases/expanded_assets/$tag" |
     grep -o 'href="[^"]*/releases/download/[^"]*"' | sed 's/^href="//; s/"$//') || return 1
   # sed -n 1p reads all its input, so nothing upstream dies of SIGPIPE under pipefail
   path=$(grep -iE "$pattern" <<<"$assets" | sed -n 1p) || return 1
@@ -211,7 +211,7 @@ github_asset_sha256() {
   tag="${tag%%/*}"
   # The asset list has one copy-to-clipboard button per asset, labelled
   # "digest for <file>" with the digest on the same line
-  curl -fsSL "https://github.com/$repo/releases/expanded_assets/$tag" |
+  fetch_url "https://github.com/$repo/releases/expanded_assets/$tag" |
     grep -F "digest for ${name}\"" | grep -oE 'sha256:[0-9a-f]{64}' | sed -n '1s/^sha256://p'
 }
 
@@ -292,10 +292,36 @@ verify_installation() {
   fi
 }
 
+# Let curl retry transient HTTP and transport errors. Write assets only into
+# private staging directories so a failed transfer never touches a live file.
+fetch_url() {
+  curl --connect-timeout 15 --max-time 120 --retry 3 --retry-connrefused -fsSL "$@"
+}
+
 download_file() {
-  local url=$1 file=$2
+  local url=$1 file=$2 rc
+  local options=(--connect-timeout 15 --max-time 900 -fsSL)
   shift 2
-  "$@" curl -fsSL "$url" -o "$file" && [[ -s "$file" ]]
+  if "$@" curl "${options[@]}" --retry 3 --retry-connrefused "$url" -o "$file"; then
+    [[ -s "$file" ]]
+    return
+  else
+    rc=$?
+  fi
+  # curl does not retry a truncated transfer (18). Only resume archives
+  # whose full digest the caller checks. Never splice two installer scripts.
+  case "$rc:$file" in
+  18:*.tar.gz | 18:*.tar.xz | 18:*.zip)
+    if "$@" curl "${options[@]}" -C - "$url" -o "$file"; then
+      [[ -s "$file" ]]
+    else
+      # The server rejected the range. Start over once.
+      [[ $? == 33 ]] || return 1
+      "$@" curl "${options[@]}" "$url" -o "$file" && [[ -s "$file" ]]
+    fi
+    ;;
+  *) return "$rc" ;;
+  esac
 }
 
 # Stage on the destination filesystem so the final rename cannot copy a

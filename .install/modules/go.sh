@@ -6,13 +6,13 @@ go_installed_version() {
 }
 
 go_latest_version() {
-  curl -fsSL "https://go.dev/VERSION?m=text" | awk 'NR==1'
+  fetch_url "https://go.dev/VERSION?m=text" | awk 'NR==1'
 }
 
 # SHA-256 of a release file, e.g. go1.27.1.linux-amd64.tar.gz, from the JSON
 # list of current releases. (go.dev/dl/<file>.sha256 returns a web page.)
 go_sha256() {
-  curl -fsSL "https://go.dev/dl/?mode=json" | tr -d ' \n' |
+  fetch_url "https://go.dev/dl/?mode=json" | tr -d ' \n' |
     grep -o "\"filename\":\"$1\"[^}]*" | sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p'
 }
 

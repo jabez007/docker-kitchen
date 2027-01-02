@@ -319,6 +319,7 @@ SHELL ["fish", "-c"]
 #### Logging and Troubleshooting
 
 - Normal installations write messages to `setup.log` in the script directory when writable. Piped installations use the current directory.
+- Downloads retry transient errors up to three times. After a truncated archive transfer, the installer tries to resume and verifies the full checksum. A mismatch stops the install.
 - Use `--debug` flag for verbose output
 - Each component can be installed independently for troubleshooting
 - Re-running skips tools that are already installed (use `--upgrade` to update them)

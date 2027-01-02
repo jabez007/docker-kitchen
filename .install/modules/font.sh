@@ -39,7 +39,7 @@ install_nerd_font() (
 
   # SHA-256.txt has a "<sha256>  <file>" line for every font in the release,
   # so a name that isn't there is a font that doesn't exist
-  sums=$(curl -fsSL "${url%/*}/SHA-256.txt") || die "Failed to download the Nerd Fonts checksums"
+  sums=$(fetch_url "${url%/*}/SHA-256.txt") || die "Failed to download the Nerd Fonts checksums"
   if ! awk -v f="${font}.tar.xz" '$2 == f {found = 1} END {exit !found}' <<<"$sums"; then
     die "No Nerd Font named '$font' in $tag. Names are case-sensitive; see https://www.nerdfonts.com/font-downloads"
   fi

@@ -107,7 +107,7 @@ install_starship() (
   tmp_dir=$(mktemp -d)
   trap 'rm -rf "$tmp_dir"' EXIT
   download_file "$url" "${tmp_dir}/starship.tar.gz" || die "Failed to download Starship"
-  sum=$(curl -fsSL "${url}.sha256") || die "Failed to download the Starship checksum"
+  sum=$(fetch_url "${url}.sha256") || die "Failed to download the Starship checksum"
   verify_sha256 "${tmp_dir}/starship.tar.gz" "${sum%%[[:space:]]*}"
 
   tar -C "$tmp_dir" -xzf "${tmp_dir}/starship.tar.gz" starship
@@ -137,7 +137,7 @@ install_atuin() (
   trap 'rm -rf "$tmp_dir"' EXIT
   download_file "$url" "${tmp_dir}/atuin.tar.gz" || die "Failed to download Atuin"
   # "<sha256> *atuin-<target>.tar.gz"
-  sum=$(curl -fsSL "${url}.sha256") || die "Failed to download the Atuin checksum"
+  sum=$(fetch_url "${url}.sha256") || die "Failed to download the Atuin checksum"
   verify_sha256 "${tmp_dir}/atuin.tar.gz" "${sum%%[[:space:]]*}"
 
   tar -C "$tmp_dir" -xzf "${tmp_dir}/atuin.tar.gz" "atuin-${target}/atuin"
@@ -160,7 +160,7 @@ configure_bash_atuin() {
     tag=$(github_latest_version rcaloras/bash-preexec) ||
       die "Could not resolve the latest bash-preexec release"
     # Download before writing, so a failed download doesn't leave an empty file
-    script=$(curl -fsSL "https://raw.githubusercontent.com/rcaloras/bash-preexec/${tag}/bash-preexec.sh") ||
+    script=$(fetch_url "https://raw.githubusercontent.com/rcaloras/bash-preexec/${tag}/bash-preexec.sh") ||
       die "Failed to download bash-preexec"
     printf '%s\n' "$script" | run_as_user tee "$preexec" >/dev/null
     debug "bash-preexec $tag saved to $preexec"

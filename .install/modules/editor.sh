@@ -74,7 +74,7 @@ install_editor_stack() (
 
     # Each release has a checksums.txt with a "<sha256>  <asset name>" line per asset
     local lazygit_sums
-    lazygit_sums=$(curl -fsSL "${lazygit_url%/*}/checksums.txt") ||
+    lazygit_sums=$(fetch_url "${lazygit_url%/*}/checksums.txt") ||
       die "Failed to download LazyGit checksums"
     verify_sha256 "${tmp_dir}/lazygit.tar.gz" \
       "$(awk -v f="${lazygit_url##*/}" '$2 == f {print $1}' <<<"$lazygit_sums")"

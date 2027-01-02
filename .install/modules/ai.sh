@@ -95,7 +95,7 @@ claude_installed_version() {
 
 claude_latest_version() {
   local version
-  version=$(curl -fsSL "${CLAUDE_RELEASES}/latest") || return 1
+  version=$(fetch_url "${CLAUDE_RELEASES}/latest") || return 1
   # Anything else is an error page, e.g. in a region Anthropic doesn't serve
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || return 1
   echo "$version"
@@ -111,7 +111,7 @@ install_claude_code() (
 
   platform=$(ai_platform)
   version=$(claude_latest_version) || die "Could not resolve the latest Claude Code release"
-  manifest=$(curl -fsSL "${CLAUDE_RELEASES}/${version}/manifest.json") ||
+  manifest=$(fetch_url "${CLAUDE_RELEASES}/${version}/manifest.json") ||
     die "Failed to download the Claude Code manifest"
   # "<platform>": {..., "checksum": "<sha256>", ...}, read without jq. [^{}]
   # keeps the match inside that platform's own object.
@@ -146,7 +146,7 @@ antigravity_manifest() {
   local platform
   platform=$(ai_platform) || return 1
   platform="${platform/x64/amd64}"
-  curl -fsSL "${ANTIGRAVITY_RELEASES}/manifests/${platform//-/_}.json"
+  fetch_url "${ANTIGRAVITY_RELEASES}/manifests/${platform//-/_}.json"
 }
 
 antigravity_latest_version() {

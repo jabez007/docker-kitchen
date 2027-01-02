@@ -91,9 +91,9 @@ load_module() {
         local part
         part=$(mktemp "$module_path.XXXXXXXX")
         if command -v curl >/dev/null 2>&1; then
-            curl -fsSL "$url" -o "$part"
+            curl --connect-timeout 15 --max-time 120 --retry 3 -fsSL "$url" -o "$part"
         elif command -v wget >/dev/null 2>&1; then
-            wget -q "$url" -O "$part"
+            wget --timeout=30 --tries=3 -q "$url" -O "$part"
         else
             rm -f "$part"
             echo "Error: curl or wget is needed to download ${rel_path}" >&2

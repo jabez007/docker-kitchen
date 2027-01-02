@@ -123,7 +123,7 @@ install_deno() (
   trap 'run_as_user rm -rf "$tmp_dir"' EXIT
   download_file "$url" "${tmp_dir}/deno.zip" run_as_user || die "Failed to download Deno"
   # "<sha256>  deno-<target>.zip"
-  sum=$(curl -fsSL "${url}.sha256sum") || die "Failed to download the Deno checksum"
+  sum=$(fetch_url "${url}.sha256sum") || die "Failed to download the Deno checksum"
   verify_sha256 "${tmp_dir}/deno.zip" "${sum%%[[:space:]]*}"
 
   run_as_user mkdir -p "$deno_bin"
