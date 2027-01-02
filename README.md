@@ -18,6 +18,8 @@ This repo also includes a comprehensive setup script for building and configurin
 `install.sh` sets up a development environment one component at a time.
 It picks the package manager it finds, uses `sudo` only when it isn't already root, and writes user configs to the invoking user's home even under `sudo`.
 When piped from `curl`, it downloads the modules it needs from this repo into a temp directory.
+If you download `install.sh` on its own, it saves missing modules in `.install/` next to the script.
+You can read those modules without `sudo` even if you first ran the installer as root.
 
 #### Quick Start
 

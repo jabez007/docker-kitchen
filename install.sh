@@ -86,7 +86,8 @@ load_module() {
         if [[ "${LOG_LEVEL:-}" == "DEBUG" ]]; then
             echo "DEBUG: Downloading missing module: ${url}" >&2
         fi
-        mkdir -p "$(dirname "$module_path")"
+        # A later run without sudo must be able to source these public modules.
+        (umask 022; mkdir -p "${module_path%/*}")
 
         local part
         part=$(mktemp "$module_path.XXXXXXXX")
@@ -98,7 +99,8 @@ load_module() {
             rm -f "$part"
             echo "Error: curl or wget is needed to download ${rel_path}" >&2
             exit 1
-        fi && [[ -s "$part" ]] && bash -n "$part" && mv "$part" "$module_path" || {
+        fi && [[ -s "$part" ]] && bash -n "$part" &&
+            chmod 0644 "$part" && mv "$part" "$module_path" || {
             rm -f "$part"
             echo "Error: Failed to download ${url}" >&2
             exit 1

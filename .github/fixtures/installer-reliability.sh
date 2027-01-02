@@ -151,6 +151,29 @@ module_download() {
   test -z "$(ls -A loader/.install/lib)"
 }
 
+module_permissions() {
+  mkdir standalone
+  cp install.sh standalone/
+  curl() {
+    local arg
+    for arg in "$@"; do
+      if [[ "$arg" == https://*/.install/* ]]; then
+        cat ".install/${arg#*/.install/}" > "${!#}"
+        return
+      fi
+    done
+    return 1
+  }
+  export -f curl
+  umask 077
+  bash standalone/install.sh --help
+  check_mode 644 standalone/.install/{lib,modules}/*.sh
+  check_mode 755 standalone/.install{,/lib,/modules}
+  chmod 600 standalone/.install/lib/utils.sh
+  bash standalone/install.sh --help
+  check_mode 600 standalone/.install/lib/utils.sh
+}
+
 git_doctor() {
   command_exists() { [[ $1 != nvim ]] && command -v "$1" >/dev/null; }
   git config --global init.defaultBranch main
@@ -267,7 +290,7 @@ expect_failure() {
 }
 
 failed=0
-for check in git_defaults late_fish partial_script module_download resume_download broken_binary tree_permissions check_preflight git_doctor broken_pyenv docker_key go_upgrade pi_failure; do
+for check in git_defaults late_fish partial_script module_download module_permissions resume_download broken_binary tree_permissions check_preflight git_doctor broken_pyenv docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?
