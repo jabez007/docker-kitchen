@@ -19,6 +19,28 @@ run_as_user() { "$@"; }
 run_as_admin() { echo "unexpected admin command $1" >&2; exit 99; }
 github_latest_version() { echo v1.2.3; }
 
+late_fish() {
+  mkdir -p "$HOME/.nvm" "$HOME/.deno/bin" local/go/bin
+  cp /bin/true "$HOME/.deno/bin/deno"
+  cp /bin/true local/go/bin/go
+  echo 'nvm() { echo "$HOME/runtime/bin/node"; }' > "$HOME/.nvm/nvm.sh"
+  install_packages() { :; }
+  should_install() { return 1; }
+  atuin_installed_version() { echo 1; }
+  configure_fish_shell() { :; }
+  configure_tmux() { :; }
+  configure_starship() { :; }
+  configure_bash_atuin() { :; }
+  configure_fish_atuin() { :; }
+  configure_bash_integration() { :; }
+  configure_fish_nvm() { :; }
+  install_shell_stack
+  grep -F "$HOME/runtime/bin" "$HOME/.config/fish/conf.d/nvm_default.fish"
+  test "$(fish -c 'command -s go')" = "$root/local/go/bin/go"
+  test "$(fish -c 'command -s deno')" = "$HOME/.deno/bin/deno"
+  mv local/go local/earlier-go
+}
+
 partial_script() {
   cat > bin/curl <<'CURL'
 #!/bin/bash
@@ -129,7 +151,7 @@ expect_failure() {
 }
 
 failed=0
-for check in partial_script module_download broken_binary docker_key go_upgrade pi_failure; do
+for check in late_fish partial_script module_download broken_binary docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?

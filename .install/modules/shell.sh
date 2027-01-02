@@ -45,7 +45,16 @@ install_shell_stack() {
   user_home=$(get_user_home)
   if [[ -s "${user_home}/.nvm/nvm.sh" ]]; then
     configure_fish_nvm
+    configure_fish_node_path
   fi
+  # update_path could only edit Bash startup files before Fish was installed.
+  local binary
+  for binary in /usr/local/go/bin/go "$user_home/.deno/bin/deno"; do
+    if [[ -x "$binary" ]]; then
+      run_as_user fish -c 'contains -- "$argv[1]" $fish_user_paths; or fish_add_path "$argv[1]"' "${binary%/*}" ||
+        warn "Could not add ${binary%/*} to the Fish path"
+    fi
+  done
   if [[ -d "${user_home}/.pyenv" ]]; then
     configure_fish_pyenv
   fi
