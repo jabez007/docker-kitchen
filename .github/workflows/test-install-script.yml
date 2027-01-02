@@ -448,11 +448,14 @@ jobs:
 
       - name: Lint bash scripts
         run: |
-          shellcheck -x -S warning install.sh .install/lib/*.sh .install/modules/*.sh
+          shellcheck -x -S warning install.sh .install/lib/*.sh .install/modules/*.sh .github/fixtures/installer-reliability.sh
 
       - name: Check script syntax
         run: |
-          for f in install.sh .install/lib/*.sh .install/modules/*.sh; do bash -n "$f"; done
+          for f in install.sh .install/lib/*.sh .install/modules/*.sh .github/fixtures/installer-reliability.sh; do bash -n "$f"; done
+
+      - name: Test installer failures offline
+        run: bash .github/fixtures/installer-reliability.sh
 
       - name: Check Herdr selection and compatibility on Bash 4.3
         shell: bash

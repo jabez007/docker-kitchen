@@ -77,15 +77,18 @@ load_module() {
         fi
         mkdir -p "$(dirname "$module_path")"
 
+        local part
+        part=$(mktemp "$module_path.XXXXXXXX")
         if command -v curl >/dev/null 2>&1; then
-            curl -fsSL "$url" -o "$module_path"
+            curl -fsSL "$url" -o "$part"
         elif command -v wget >/dev/null 2>&1; then
-            wget -q "$url" -O "$module_path"
+            wget -q "$url" -O "$part"
         else
+            rm -f "$part"
             echo "Error: curl or wget is needed to download ${rel_path}" >&2
             exit 1
-        fi || {
-            rm -f "$module_path"
+        fi && [[ -s "$part" ]] && bash -n "$part" && mv "$part" "$module_path" || {
+            rm -f "$part"
             echo "Error: Failed to download ${url}" >&2
             exit 1
         }

@@ -47,9 +47,7 @@ install_node_stack() {
       die "Failed to retrieve a valid NVM version (got: '$nvm_version')"
     fi
 
-    run_as_user bash -c \
-      "curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/${nvm_version}/install.sh | bash" ||
-      die "NVM installation failed"
+    install_nvm "$nvm_version"
   fi
 
   # Install the latest LTS and make it the default. Upgrades carry over global packages;
@@ -165,9 +163,25 @@ EOF
 # Install Fisher from its latest release tag. fish_plugins records it as
 # jorgebucaran/fisher@<tag>, so `fisher update` refetches that tag instead of
 # main; pin_fisher_to_latest moves it to a newer one.
-install_fisher() {
+install_fisher() (
   local tag
   tag=$(github_latest_version jorgebucaran/fisher) || die "Could not resolve the latest Fisher release"
-  run_as_user fish -c "curl -fsSL https://raw.githubusercontent.com/jorgebucaran/fisher/${tag}/functions/fisher.fish | source && fisher install jorgebucaran/fisher@${tag}" ||
-    die "Fisher installation failed – aborting Fish/NVM configuration"
-}
+  local tmp_dir
+  tmp_dir=$(run_as_user mktemp -d)
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "https://raw.githubusercontent.com/jorgebucaran/fisher/${tag}/functions/fisher.fish" "$tmp_dir/fisher.fish" run_as_user ||
+    die "Failed to download Fisher"
+  run_as_user fish -n "$tmp_dir/fisher.fish"
+  run_as_user fish -c 'source "$argv[1]"; and fisher install "jorgebucaran/fisher@$argv[2]"' "$tmp_dir/fisher.fish" "$tag" ||
+    die "Fisher installation failed"
+)
+
+install_nvm() (
+  local tmp_dir
+  tmp_dir=$(run_as_user mktemp -d)
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "https://raw.githubusercontent.com/nvm-sh/nvm/$1/install.sh" "$tmp_dir/install.sh" run_as_user ||
+    die "Failed to download NVM"
+  run_as_user bash -n "$tmp_dir/install.sh"
+  run_as_user bash "$tmp_dir/install.sh" || die "NVM installation failed"
+)

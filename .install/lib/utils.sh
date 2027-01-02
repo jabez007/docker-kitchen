@@ -289,3 +289,9 @@ verify_installation() {
     return 1
   fi
 }
+
+download_file() {
+  local url=$1 file=$2
+  shift 2
+  "$@" curl -fsSL "$url" -o "$file" && [[ -s "$file" ]]
+}
