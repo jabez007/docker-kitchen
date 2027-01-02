@@ -77,7 +77,7 @@ pin_fisher_to_latest() {
 # Install Starship from its release tarball, checked against the .sha256 file
 # published next to it. The Linux builds are static (musl), so one works on
 # every distro.
-install_starship() {
+install_starship() (
   local target tag url tmp_dir sum
 
   case "$(uname -s)-$(uname -m)" in
@@ -96,20 +96,20 @@ install_starship() {
   debug "Starship download URL: $url"
 
   tmp_dir=$(mktemp -d)
-  curl -fL "$url" -o "${tmp_dir}/starship.tar.gz" || die "Failed to download Starship"
+  trap 'rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/starship.tar.gz" || die "Failed to download Starship"
   sum=$(curl -fsSL "${url}.sha256") || die "Failed to download the Starship checksum"
   verify_sha256 "${tmp_dir}/starship.tar.gz" "${sum%%[[:space:]]*}"
 
   tar -C "$tmp_dir" -xzf "${tmp_dir}/starship.tar.gz" starship
-  run_as_admin install -m 0755 "${tmp_dir}/starship" /usr/local/bin/starship
-  rm -rf "$tmp_dir"
+  publish_file run_as_admin "${tmp_dir}/starship" /usr/local/bin/starship
 
   verify_installation starship "Starship"
-}
+)
 
 # Install Atuin from its release tarball, checked against the .sha256 file
 # published next to it. Like Starship, the Linux builds are static (musl).
-install_atuin() {
+install_atuin() (
   local target tag url tmp_dir sum
 
   case "$(uname -s)-$(uname -m)" in
@@ -125,17 +125,17 @@ install_atuin() {
   debug "Atuin download URL: $url"
 
   tmp_dir=$(mktemp -d)
-  curl -fL "$url" -o "${tmp_dir}/atuin.tar.gz" || die "Failed to download Atuin"
+  trap 'rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/atuin.tar.gz" || die "Failed to download Atuin"
   # "<sha256> *atuin-<target>.tar.gz"
   sum=$(curl -fsSL "${url}.sha256") || die "Failed to download the Atuin checksum"
   verify_sha256 "${tmp_dir}/atuin.tar.gz" "${sum%%[[:space:]]*}"
 
   tar -C "$tmp_dir" -xzf "${tmp_dir}/atuin.tar.gz" "atuin-${target}/atuin"
-  run_as_admin install -m 0755 "${tmp_dir}/atuin-${target}/atuin" /usr/local/bin/atuin
-  rm -rf "$tmp_dir"
+  publish_file run_as_admin "${tmp_dir}/atuin-${target}/atuin" /usr/local/bin/atuin
 
   verify_installation atuin "Atuin"
-}
+)
 
 # Bash has no preexec hook of its own, so Atuin needs bash-preexec
 configure_bash_atuin() {

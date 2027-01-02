@@ -281,11 +281,13 @@ verify_installation() {
   local command="$1"
   local name="${2:-$command}"
 
-  if command_exists "$command"; then
+  local flag=--version
+  [[ "$command" != go ]] || flag=version
+  if command_exists "$command" && "$command" "$flag" >/dev/null 2>&1; then
     info "$name installed successfully"
     return 0
   else
-    error "$name installation failed - command not found"
+    error "$name installation failed - cannot run $command $flag"
     return 1
   fi
 }
@@ -294,4 +296,54 @@ download_file() {
   local url=$1 file=$2
   shift 2
   "$@" curl -fsSL "$url" -o "$file" && [[ -s "$file" ]]
+}
+
+# Stage on the destination filesystem so the final rename cannot copy a
+# partially written file over an installed executable or repository key.
+publish_file() (
+  local as=$1 source=$2 target=$3 mode=${4:-0755} stage
+  [[ ! -d "$target" ]] || die "Expected a file at $target"
+  stage=$("$as" mktemp -d "${target%/*}/.install.XXXXXXXX") || die "Cannot stage $target"
+  trap '"$as" rm -rf "$stage"' EXIT
+  local candidate="$stage/${target##*/}"
+  "$as" install -m "$mode" "$source" "$candidate" || die "Cannot stage $target"
+  if [[ "$mode" == 0755 ]]; then
+    # The original user must be able to run a system binary staged by sudo.
+    "$as" chmod 0711 "$stage"
+    run_as_user "$candidate" --version >/dev/null || die "Cannot run the new $target"
+  fi
+  "$as" mv -f "$candidate" "$target"
+)
+
+# Prepare the whole directory before moving the old one aside. The check
+# runs at the final path, which matters for fontconfig and relocatable tools.
+publish_tree() (
+  local as=$1 source=$2 target=$3 stage
+  shift 3
+  "$as" mkdir -p "${target%/*}"
+  stage=$("$as" mktemp -d "${target%/*}/.install.XXXXXXXX") || die "Cannot stage $target"
+  trap '"$as" rm -rf "$stage"' EXIT
+  "$as" cp -R "$source" "$stage/new" || die "Cannot stage $target"
+
+  # If recovery itself fails, keep the backup and report its location.
+  trap 'restore_tree "$?"' EXIT
+  if [[ -e "$target" || -L "$target" ]]; then
+    "$as" mv "$target" "$stage/old" || die "Cannot back up $target"
+  fi
+  "$as" mv "$stage/new" "$target" || die "Cannot replace $target"
+  "$@" || die "Validation failed for $target"
+  trap '"$as" rm -rf "$stage"' EXIT
+)
+
+# Called by publish_tree in its subshell, with the same local variables.
+restore_tree() {
+  local rc=$1
+  if ! "$as" test -e "$stage/new" && [[ -e "$target" || -L "$target" ]]; then
+    "$as" mv "$target" "$stage/failed" || die "Could not restore $target. Inspect $stage"
+  fi
+  if "$as" test -e "$stage/old" || "$as" test -L "$stage/old"; then
+    "$as" mv "$stage/old" "$target" || die "Could not restore $target. Inspect $stage"
+  fi
+  "$as" rm -rf "$stage"
+  exit "$rc"
 }

@@ -18,7 +18,7 @@ nerd_font_installed_version() {
   [[ -f "$file" ]] && cat "$file"
 }
 
-install_nerd_font() {
+install_nerd_font() (
   local font="${CONFIG[NERD_FONT]}"
   # The name ends up in a URL and a path
   [[ "$font" =~ ^[A-Za-z0-9-]+$ ]] || die "Invalid Nerd Font name: $font"
@@ -59,7 +59,8 @@ install_nerd_font() {
   fi
 
   tmp_dir=$(run_as_user mktemp -d)
-  run_as_user curl -fL "$url" -o "${tmp_dir}/font.tar.xz" || die "Failed to download the $font Nerd Font"
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/font.tar.xz" run_as_user || die "Failed to download the $font Nerd Font"
   verify_sha256 "${tmp_dir}/font.tar.xz" \
     "$(awk -v f="${font}.tar.xz" '$2 == f {print $1}' <<<"$sums")"
 
@@ -69,19 +70,17 @@ install_nerd_font() {
   else
     as=run_as_user
   fi
-  # Start clean, so an upgrade doesn't leave files the new release dropped
-  $as rm -rf "$dir"
-  $as mkdir -p "$dir"
-  $as tar -C "$dir" -xJf "${tmp_dir}/font.tar.xz" || die "Failed to extract the $font Nerd Font"
-  rm -rf "$tmp_dir"
-
-  $as fc-cache -f "$dir"
-  if ! run_as_user fc-list : file | grep -F "${dir}/" >/dev/null; then
-    die "fontconfig doesn't list the fonts in $dir"
-  fi
-  # Only now, so a failed install isn't skipped on the next run
-  printf '%s\n' "$tag" | $as tee "${dir}/.version" >/dev/null
+  run_as_user mkdir "$tmp_dir/font"
+  run_as_user tar -C "$tmp_dir/font" -xJf "$tmp_dir/font.tar.xz" || die "Failed to extract the $font Nerd Font"
+  publish_tree "$as" "$tmp_dir/font" "$dir" register_font "$as" "$dir" "$tag"
   info "$font Nerd Font $tag installed in $dir. Pick it in your terminal's font settings."
+)
+
+register_font() {
+  local as=$1 dir=$2 tag=$3
+  "$as" fc-cache -f "$dir" || return 1
+  run_as_user fc-list : file | grep -F "${dir}/" >/dev/null || return 1
+  printf '%s\n' "$tag" | "$as" tee "${dir}/.version" >/dev/null
 }
 
 # Homebrew names the casks font-<name>-nerd-font, in lower case

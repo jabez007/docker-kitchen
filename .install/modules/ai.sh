@@ -100,7 +100,7 @@ claude_latest_version() {
 # own `install` puts the launcher in ~/.local/bin and the release under
 # ~/.local/share/claude, where Claude Code updates itself in the background.
 # The user runs it, since Claude Code is a per-user install.
-install_claude_code() {
+install_claude_code() (
   local platform version manifest sum tmp_dir
 
   platform=$(ai_platform)
@@ -116,13 +116,13 @@ install_claude_code() {
   fi
 
   tmp_dir=$(run_as_user mktemp -d)
-  run_as_user curl -fL "${CLAUDE_RELEASES}/${version}/${platform}/claude" -o "${tmp_dir}/claude" ||
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "${CLAUDE_RELEASES}/${version}/${platform}/claude" "${tmp_dir}/claude" run_as_user ||
     die "Failed to download Claude Code"
   verify_sha256 "${tmp_dir}/claude" "$sum"
   run_as_user chmod 0755 "${tmp_dir}/claude"
   run_as_user "${tmp_dir}/claude" install "$version" || die "Claude Code installation failed"
-  rm -rf "$tmp_dir"
-}
+)
 
 # ============================================================================
 # Antigravity CLI
@@ -157,7 +157,7 @@ install_antigravity_cli() (
 
   tmp_dir=$(run_as_user mktemp -d)
   trap 'rm -rf "$tmp_dir"' EXIT
-  run_as_user curl -fsSL "$url" -o "$tmp_dir/agy" || die "Failed to download Antigravity CLI"
+  download_file "$url" "$tmp_dir/agy" run_as_user || die "Failed to download Antigravity CLI"
   if command_exists sha512sum; then
     actual=$(sha512sum "$tmp_dir/agy")
   else
@@ -171,7 +171,7 @@ install_antigravity_cli() (
   fi
   dir="$(get_user_home)/.local/bin"
   run_as_user mkdir -p "$dir"
-  run_as_user install -m 0755 "$tmp_dir/agy" "$dir/agy"
+  publish_file run_as_user "$tmp_dir/agy" "$dir/agy"
 )
 
 # ============================================================================
@@ -241,7 +241,7 @@ install_release_agent() (
   url="https://github.com/$repo/releases/download/$tag/$asset"
   tmp_dir=$(run_as_user mktemp -d)
   trap 'rm -rf "$tmp_dir"' EXIT
-  run_as_user curl -fsSL "$url" -o "$tmp_dir/$asset" || die "Failed to download $name"
+  download_file "$url" "$tmp_dir/$asset" run_as_user || die "Failed to download $name"
   verify_sha256 "$tmp_dir/$asset" "$(github_asset_sha256 "$url")"
 
   run_as_user mkdir -p "$home/.local/bin"
@@ -258,13 +258,12 @@ install_release_agent() (
     [[ -x "$tmp_dir/pi/pi" && -f "$tmp_dir/pi/package.json" ]] ||
       die "Incomplete Pi release archive"
     bundle="$home/.local/share/pi/$tag"
-    run_as_user mkdir -p "$bundle"
-    run_as_user cp -R "$tmp_dir/pi/." "$bundle/"
+    publish_tree run_as_user "$tmp_dir/pi" "$bundle" run_as_user "$bundle/pi" --version
     run_as_user ln -sfn "$bundle/pi" "$home/.local/bin/pi"
     return
     ;;
   esac
-  run_as_user install -m 0755 "$tmp_dir/$binary" "$home/.local/bin/$agent"
+  publish_file run_as_user "$tmp_dir/$binary" "$home/.local/bin/$agent"
 )
 
 # ============================================================================
@@ -355,7 +354,7 @@ install_herdr_integrations() {
 
 # Herdr publishes bare binaries and no checksum file, so this checks the
 # digest GitHub computed when each was uploaded
-install_herdr() {
+install_herdr() (
   local asset tag url tmp_dir dir
 
   case "$(uname -s)-$(uname -m)" in
@@ -371,15 +370,15 @@ install_herdr() {
   debug "Herdr download URL: $url"
 
   tmp_dir=$(run_as_user mktemp -d)
-  run_as_user curl -fL "$url" -o "${tmp_dir}/herdr" || die "Failed to download Herdr"
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/herdr" run_as_user || die "Failed to download Herdr"
   verify_sha256 "${tmp_dir}/herdr" "$(github_asset_sha256 "$url")"
 
   dir=$(herdr_dir)
   if [[ "${CONFIG[SYSTEM_WIDE]}" == "true" ]]; then
-    run_as_admin install -m 0755 "${tmp_dir}/herdr" "${dir}/herdr"
+    publish_file run_as_admin "${tmp_dir}/herdr" "${dir}/herdr"
   else
     run_as_user mkdir -p "$dir"
-    run_as_user install -m 0755 "${tmp_dir}/herdr" "${dir}/herdr"
+    publish_file run_as_user "${tmp_dir}/herdr" "${dir}/herdr"
   fi
-  rm -rf "$tmp_dir"
-}
+)

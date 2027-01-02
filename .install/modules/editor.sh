@@ -13,12 +13,15 @@ btm_installed_version() {
   command_exists btm && btm --version | awk 'NR==1 {print $2}'
 }
 
-install_editor_stack() {
+install_editor_stack() (
+  local tmp_dir
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf "$tmp_dir"' EXIT
   info "Installing editor stack (Neovim, LazyGit, Bottom)..."
 
   # Install Neovim
   if should_install Neovim nvim_installed_version github_latest_version neovim/neovim; then
-    local arch nvim_tarball nvim_tag nvim_url tmp_dir
+    local arch nvim_tarball nvim_tag nvim_url
 
     arch=$(uname -m)
     case "$arch" in
@@ -33,22 +36,20 @@ install_editor_stack() {
     nvim_url="https://github.com/neovim/neovim/releases/download/${nvim_tag}/${nvim_tarball}.tar.gz"
     debug "Neovim download URL: $nvim_url"
 
-    tmp_dir=$(mktemp -d)
-    curl -fL "$nvim_url" -o "${tmp_dir}/nvim.tar.gz" || die "Failed to download Neovim"
+    download_file "$nvim_url" "${tmp_dir}/nvim.tar.gz" || die "Failed to download Neovim"
     # Neovim publishes no checksum file, so use the digest GitHub lists
     verify_sha256 "${tmp_dir}/nvim.tar.gz" "$(github_asset_sha256 "$nvim_url" || true)"
 
-    run_as_admin rm -rf "/opt/${nvim_tarball}"
-    run_as_admin tar -C /opt -xzf "${tmp_dir}/nvim.tar.gz" || die "Failed to extract Neovim"
+    tar -C "$tmp_dir" -xzf "${tmp_dir}/nvim.tar.gz" || die "Failed to extract Neovim"
+    publish_tree run_as_admin "$tmp_dir/$nvim_tarball" "/opt/$nvim_tarball" run_as_user "/opt/$nvim_tarball/bin/nvim" --version
     run_as_admin ln -sf "/opt/${nvim_tarball}/bin/nvim" /usr/local/bin/nvim
-    rm -rf "$tmp_dir"
 
     verify_installation nvim "Neovim"
   fi
 
   # Install LazyGit
   if should_install LazyGit lazygit_installed_version github_latest_version jesseduffield/lazygit; then
-    local lazygit_arch lazygit_url tmp_dir
+    local lazygit_arch lazygit_url
 
     # Map uname -m output to LazyGit architecture naming
     case "$(uname -m)" in
@@ -69,8 +70,7 @@ install_editor_stack() {
 
     debug "LazyGit download URL: $lazygit_url"
 
-    tmp_dir=$(mktemp -d)
-    curl -fL "$lazygit_url" -o "${tmp_dir}/lazygit.tar.gz" || die "Failed to download LazyGit"
+    download_file "$lazygit_url" "${tmp_dir}/lazygit.tar.gz" || die "Failed to download LazyGit"
 
     # Each release has a checksums.txt with a "<sha256>  <asset name>" line per asset
     local lazygit_sums
@@ -79,15 +79,15 @@ install_editor_stack() {
     verify_sha256 "${tmp_dir}/lazygit.tar.gz" \
       "$(awk -v f="${lazygit_url##*/}" '$2 == f {print $1}' <<<"$lazygit_sums")"
 
-    run_as_admin tar -C /usr/local/bin -xzf "${tmp_dir}/lazygit.tar.gz" lazygit
-    rm -rf "$tmp_dir"
+    tar -C "$tmp_dir" -xzf "${tmp_dir}/lazygit.tar.gz" lazygit
+    publish_file run_as_admin "$tmp_dir/lazygit" /usr/local/bin/lazygit
 
     verify_installation lazygit "LazyGit"
   fi
 
   # Install Bottom
   if should_install Bottom btm_installed_version github_latest_version ClementTsang/bottom; then
-    local pm bottom_url tmp_dir
+    local pm bottom_url
     pm=$(get_package_manager)
 
     # Release assets include musl builds too (bottom-musl_*); the patterns take the glibc one
@@ -100,11 +100,9 @@ install_editor_stack() {
       debug "Bottom download URL: $bottom_url"
 
       if [[ -n "$bottom_url" ]]; then
-        tmp_dir=$(mktemp -d)
-        curl -fL "$bottom_url" -o "${tmp_dir}/bottom.deb" || die "Failed to download Bottom"
+        download_file "$bottom_url" "${tmp_dir}/bottom.deb" || die "Failed to download Bottom"
         verify_sha256 "${tmp_dir}/bottom.deb" "$(github_asset_sha256 "$bottom_url" || true)"
         run_as_admin apt-get install -y "${tmp_dir}/bottom.deb"
-        rm -rf "$tmp_dir"
       else
         warn "Could not install Bottom via deb package"
       fi
@@ -115,11 +113,9 @@ install_editor_stack() {
       debug "Bottom download URL: $bottom_url"
 
       if [[ -n "$bottom_url" ]]; then
-        tmp_dir=$(mktemp -d)
-        curl -fL "$bottom_url" -o "${tmp_dir}/bottom.rpm" || die "Failed to download Bottom"
+        download_file "$bottom_url" "${tmp_dir}/bottom.rpm" || die "Failed to download Bottom"
         verify_sha256 "${tmp_dir}/bottom.rpm" "$(github_asset_sha256 "$bottom_url" || true)"
         run_as_admin dnf install -y "${tmp_dir}/bottom.rpm"
-        rm -rf "$tmp_dir"
       else
         warn "Could not install Bottom via rpm package"
       fi
@@ -135,4 +131,4 @@ install_editor_stack() {
   fi
 
   info "Editor stack installation complete. Use 'config' component to install AstroNvim configuration."
-}
+)

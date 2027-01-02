@@ -103,7 +103,7 @@ configure_fish_node_path() {
 # release zip checked against the .sha256sum file published next to it. The
 # user downloads and unzips it, since under sudo they can't read root's
 # temp dir.
-install_deno() {
+install_deno() (
   local target tag url tmp_dir sum deno_bin
   deno_bin="$(get_user_home)/.deno/bin"
 
@@ -120,16 +120,17 @@ install_deno() {
   debug "Deno download URL: $url"
 
   tmp_dir=$(run_as_user mktemp -d)
-  run_as_user curl -fL "$url" -o "${tmp_dir}/deno.zip" || die "Failed to download Deno"
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/deno.zip" run_as_user || die "Failed to download Deno"
   # "<sha256>  deno-<target>.zip"
   sum=$(curl -fsSL "${url}.sha256sum") || die "Failed to download the Deno checksum"
   verify_sha256 "${tmp_dir}/deno.zip" "${sum%%[[:space:]]*}"
 
   run_as_user mkdir -p "$deno_bin"
-  run_as_user unzip -o -q "${tmp_dir}/deno.zip" deno -d "$deno_bin" || die "Failed to extract Deno"
-  run_as_user chmod 0755 "${deno_bin}/deno"
-  rm -rf "$tmp_dir"
-}
+  run_as_user unzip -o -q "${tmp_dir}/deno.zip" deno -d "$tmp_dir" || die "Failed to extract Deno"
+  run_as_user chmod 0755 "$tmp_dir/deno"
+  publish_file run_as_user "$tmp_dir/deno" "$deno_bin/deno"
+)
 
 configure_fish_nvm() {
   info "Configuring Fish shell for NVM..."

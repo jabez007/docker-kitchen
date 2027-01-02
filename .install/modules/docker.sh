@@ -61,13 +61,7 @@ install_docker_stack() {
     install_packages ca-certificates curl gnupg
     run_as_admin install -m 0755 -d /etc/apt/keyrings
 
-    # --yes: overwrite the key on --upgrade re-runs instead of prompting
-    curl -fsSL "https://download.docker.com/linux/${docker_distro}/gpg" |
-      run_as_admin gpg --batch --yes --dearmor -o /etc/apt/keyrings/docker.gpg
-    run_as_admin chmod a+r /etc/apt/keyrings/docker.gpg
-
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/${docker_distro} ${docker_codename} stable" |
-      run_as_admin tee /etc/apt/sources.list.d/docker.list >/dev/null
+    install_docker_source "$docker_distro" "$docker_codename"
 
     install_packages docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
     ;;
@@ -135,3 +129,17 @@ install_docker_stack() {
 
   verify_installation docker "Docker"
 }
+
+install_docker_source() (
+  local distro=$1 codename=$2 tmp_dir arch
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf "$tmp_dir"' EXIT
+  download_file "https://download.docker.com/linux/$distro/gpg" "$tmp_dir/key.asc" ||
+    die "Failed to download Docker repository key"
+  gpg --batch --dearmor -o "$tmp_dir/docker.gpg" "$tmp_dir/key.asc"
+  [[ -s "$tmp_dir/docker.gpg" ]] || die "Empty Docker repository key"
+  arch=$(dpkg --print-architecture)
+  echo "deb [arch=$arch signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/$distro $codename stable" > "$tmp_dir/docker.list"
+  publish_file run_as_admin "$tmp_dir/docker.gpg" /etc/apt/keyrings/docker.gpg 0644
+  publish_file run_as_admin "$tmp_dir/docker.list" /etc/apt/sources.list.d/docker.list 0644
+)

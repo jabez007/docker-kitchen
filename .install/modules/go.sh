@@ -37,12 +37,14 @@ install_go() {
 
   debug "Go download URL: $go_url"
 
-  tmp_dir=$(mktemp -d)
-  curl -fL "$go_url" -o "${tmp_dir}/go.tar.gz" || die "Failed to download Go"
-  verify_sha256 "${tmp_dir}/go.tar.gz" "$(go_sha256 "$go_file" || true)"
-  run_as_admin rm -rf /usr/local/go
-  run_as_admin tar -C /usr/local -xzf "${tmp_dir}/go.tar.gz" || die "Failed to extract Go"
-  rm -rf "$tmp_dir"
+  (
+    tmp_dir=$(mktemp -d)
+    trap 'rm -rf "$tmp_dir"' EXIT
+    download_file "$go_url" "${tmp_dir}/go.tar.gz" || die "Failed to download Go"
+    verify_sha256 "${tmp_dir}/go.tar.gz" "$(go_sha256 "$go_file" || true)"
+    tar -C "$tmp_dir" -xzf "$tmp_dir/go.tar.gz" || die "Failed to extract Go"
+    publish_tree run_as_admin "$tmp_dir/go" /usr/local/go run_as_user /usr/local/go/bin/go version
+  )
 
   update_path "/usr/local/go/bin" "Go binaries"
   verify_installation go "Go"

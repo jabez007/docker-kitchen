@@ -149,8 +149,9 @@ Supported keys: `SYSTEM_WIDE`, `UPGRADE`, `KEEP_GIT`, `TMUX_SESSION`, `STARSHIP_
 
 #### Upgrading
 
-Without `--upgrade`, a re-run skips anything that is already installed.
-With it, each component brings its tools up to date:
+Without `--upgrade`, a rerun skips tools that pass their installation checks.
+The package manager can still update system packages.
+Use `--upgrade` to update the selected tools.
 
 - Go, Neovim, LazyGit, Bottom, Starship, Atuin, NVM, Node.js, Deno, the Nerd Font and the AI tools compare the installed version with the latest release and reinstall only when they differ.
   Claude Code also updates itself in the background, so it's usually current already.
@@ -161,6 +162,10 @@ With it, each component brings its tools up to date:
 - TPM and the AstroNvim config update themselves with `git pull`.
   The AstroNvim config only updates if it was cloned with `KEEP_GIT=true`.
 - System packages (base, shell, docker and so on) upgrade through the package manager.
+- The installer stages downloaded binaries before replacing them. For Go, Neovim,
+  Pi bundles and Linux fonts, it keeps the old directory until validation succeeds.
+  Allow space for the extracted files and the staged copy. If recovery fails,
+  inspect the backup path in the error before retrying.
 - An existing `starship.toml` is never overwritten. Delete it to apply a new preset.
 
 #### Key Features

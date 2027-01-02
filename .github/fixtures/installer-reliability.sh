@@ -36,6 +36,18 @@ CURL
   test ! -e "$HOME/partial"
 }
 
+broken_binary() {
+  printf '#!/bin/sh\nexit 127\n' > bin/broken
+  chmod +x bin/broken
+  expect_failure verify_installation broken
+  echo previous > bin/installed
+  expect_failure publish_file run_as_user bin/broken "$root/bin/installed"
+  grep -qx previous bin/installed
+  printf '#!/bin/sh\nexit 0\n' > bin/new
+  publish_file run_as_user bin/new "$root/bin/installed"
+  cmp bin/new bin/installed
+}
+
 module_download() {
   mkdir loader
   cp install.sh loader/
@@ -48,6 +60,42 @@ module_download() {
   test -z "$(ls -A loader/.install/lib)"
 }
 
+docker_key() {
+  mkdir -p apt/keyrings
+  echo previous > apt/keyrings/docker.gpg
+  command_exists() { [[ $1 != docker ]]; }
+  get_package_manager() { echo apt; }
+  install_packages() { :; }
+  run_as_admin() { "$@"; }
+  curl() { return 18; }
+  expect_failure install_docker_stack
+  grep -qx previous apt/keyrings/docker.gpg
+}
+
+go_upgrade() {
+  mkdir -p local/go/bin
+  echo previous > local/go/bin/go
+  should_install() { return 0; }
+  go_latest_version() { echo go1.2.3; }
+  go_sha256() { sha256sum fixture | cut -d' ' -f1; }
+  run_as_admin() { "$@"; }
+  curl() { cp fixture "${!#}"; }
+  echo 'invalid tar' > fixture
+  expect_failure install_go
+  grep -qx previous local/go/bin/go
+  mkdir -p go/bin
+  printf '#!/bin/sh\nexit 127\n' > go/bin/go
+  chmod +x go/bin/go
+  tar czf fixture go
+  expect_failure install_go
+  grep -qx previous local/go/bin/go
+  printf '#!/bin/sh\necho "go version go1.2.3 linux/amd64"\n' > go/bin/go
+  tar czf fixture go
+  update_path() { export PATH="$1:$PATH"; }
+  install_go
+  cmp go/bin/go local/go/bin/go
+}
+
 # Checking a function in an if would silently disable errexit in that function.
 expect_failure() {
   set +e
@@ -58,7 +106,7 @@ expect_failure() {
 }
 
 failed=0
-for check in partial_script module_download; do
+for check in partial_script module_download broken_binary docker_key go_upgrade; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?
