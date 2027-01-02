@@ -193,6 +193,8 @@ Use `--upgrade` to update the selected tools.
 - System packages (base, shell, docker and so on) upgrade through the package manager.
 - The installer stages downloaded binaries before replacing them. For Go, Neovim,
   Pi bundles and Linux fonts, it keeps the old directory until validation succeeds.
+  System installs stay readable and executable by other users even with `umask 077`.
+  User installs keep the caller's file creation mask.
   Allow space for the extracted files and the staged copy. If recovery fails,
   inspect the backup path in the error before retrying.
 - An existing `starship.toml` is never overwritten. Delete it to apply a new preset.

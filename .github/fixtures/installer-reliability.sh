@@ -100,6 +100,29 @@ broken_binary() {
   cmp bin/new bin/installed
 }
 
+check_mode() {
+  local expected=$1 path
+  shift
+  for path in "$@"; do
+    test "$(stat -c %a "$path")" = "$expected" || { stat -c '%a %n' "$path"; return 1; }
+  done
+}
+
+tree_permissions() {
+  run_as_admin() { "$@"; }
+  umask 077
+  mkdir -p tool/bin
+  cp /bin/true tool/bin/tool
+  echo data > tool/data
+  publish_tree run_as_admin tool "$root/system/tool" true
+  check_mode 755 system system/tool system/tool/bin system/tool/bin/tool
+  check_mode 644 system/tool/data
+  publish_tree run_as_user tool "$root/private/tool" true
+  check_mode 700 private/tool private/tool/bin/tool
+  check_mode 600 private/tool/data
+  test "$(umask)" = 0077
+}
+
 check_preflight() {
   install_base_dependencies() { touch "$root/ran-base"; }
   expect_failure main base --git-name --doctor
@@ -244,7 +267,7 @@ expect_failure() {
 }
 
 failed=0
-for check in git_defaults late_fish partial_script module_download resume_download broken_binary check_preflight git_doctor broken_pyenv docker_key go_upgrade pi_failure; do
+for check in git_defaults late_fish partial_script module_download resume_download broken_binary tree_permissions check_preflight git_doctor broken_pyenv docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?

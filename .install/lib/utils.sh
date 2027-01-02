@@ -346,10 +346,15 @@ publish_file() (
 publish_tree() (
   local as=$1 source=$2 target=$3 stage
   shift 3
+  if [[ "$as" == run_as_admin ]]; then umask 022; fi
   "$as" mkdir -p "${target%/*}"
   stage=$("$as" mktemp -d "${target%/*}/.install.XXXXXXXX") || die "Cannot stage $target"
   trap '"$as" rm -rf "$stage"' EXIT
   "$as" cp -R "$source" "$stage/new" || die "Cannot stage $target"
+  # Extraction may already have masked access, even with a fresh umask here.
+  if [[ "$as" == run_as_admin ]]; then
+    "$as" chmod -R a+rX "$stage/new" || die "Cannot set permissions for $target"
+  fi
 
   # If recovery itself fails, keep the backup and report its location.
   trap 'restore_tree "$?"' EXIT
