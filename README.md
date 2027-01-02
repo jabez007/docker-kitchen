@@ -252,7 +252,7 @@ Use `--upgrade` to update the selected tools.
 
 ##### Config Component
 
-- Git defaults and aliases, plus `user.name`/`user.email` from `--git-name`/`--git-email`
+- Adds missing Git defaults and aliases. Existing global values, including values in included files, take precedence even with `--upgrade`. The identity flags only fill missing values.
 - AstroNvim configuration (skipped if Neovim isn't installed)
 - Customizable via `--astronvim-repo` option
 

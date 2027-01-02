@@ -19,6 +19,19 @@ run_as_user() { "$@"; }
 run_as_admin() { echo "unexpected admin command $1" >&2; exit 99; }
 github_latest_version() { echo v1.2.3; }
 
+git_defaults() {
+  git config --global pull.rebase false
+  git config --global alias.co custom
+  git config --global include.path "$HOME/preferences"
+  git config --file "$HOME/preferences" user.name custom
+  parse_arguments --git-name default config
+  setup_git_config
+  test "$(git config --global pull.rebase)" = false
+  test "$(git config --global alias.co)" = custom
+  test "$(git config --global alias.st)" = status
+  test "$(git config --global --includes user.name)" = custom
+}
+
 late_fish() {
   mkdir -p "$HOME/.nvm" "$HOME/.deno/bin" local/go/bin
   cp /bin/true "$HOME/.deno/bin/deno"
@@ -151,7 +164,7 @@ expect_failure() {
 }
 
 failed=0
-for check in late_fish partial_script module_download broken_binary docker_key go_upgrade pi_failure; do
+for check in git_defaults late_fish partial_script module_download broken_binary docker_key go_upgrade pi_failure; do
   set +e
   (set -e; "$check") > "$root/output" 2>&1
   result=$?
