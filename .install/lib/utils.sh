@@ -28,7 +28,7 @@ log() {
   esac
 
   # Also log to file; an unwritable log (e.g. read-only mount) is not an error
-  if [[ -n "${LOG_FILE:-}" ]]; then
+  if [[ -n "${LOG_FILE:-}" && "${MODE:-install}" == install ]]; then
     echo "[$timestamp] [$level] $message" 2>/dev/null >>"$LOG_FILE" || true
   fi
 }
@@ -176,7 +176,7 @@ update_path() {
 # releases/latest redirect, so it needs neither jq nor an API token.
 github_latest_version() {
   local url
-  url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest") || return 1
+  url=$(fetch_url -I -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest") || return 1
   [[ "$url" == */releases/tag/* ]] || return 1
   echo "${url##*/}"
 }
@@ -189,7 +189,7 @@ github_latest_version() {
 github_release_asset_url() {
   local repo="$1" pattern="$2" tag assets path
   tag=$(github_latest_version "$repo") || return 1
-  assets=$(curl -fsSL "https://github.com/$repo/releases/expanded_assets/$tag" |
+  assets=$(fetch_url "https://github.com/$repo/releases/expanded_assets/$tag" |
     grep -o 'href="[^"]*/releases/download/[^"]*"' | sed 's/^href="//; s/"$//') || return 1
   # sed -n 1p reads all its input, so nothing upstream dies of SIGPIPE under pipefail
   path=$(grep -iE "$pattern" <<<"$assets" | sed -n 1p) || return 1
@@ -211,7 +211,7 @@ github_asset_sha256() {
   tag="${tag%%/*}"
   # The asset list has one copy-to-clipboard button per asset, labelled
   # "digest for <file>" with the digest on the same line
-  curl -fsSL "https://github.com/$repo/releases/expanded_assets/$tag" |
+  fetch_url "https://github.com/$repo/releases/expanded_assets/$tag" |
     grep -F "digest for ${name}\"" | grep -oE 'sha256:[0-9a-f]{64}' | sed -n '1s/^sha256://p'
 }
 
@@ -281,11 +281,100 @@ verify_installation() {
   local command="$1"
   local name="${2:-$command}"
 
-  if command_exists "$command"; then
+  local flag=--version
+  [[ "$command" != go ]] || flag=version
+  if command_exists "$command" && "$command" "$flag" >/dev/null 2>&1; then
     info "$name installed successfully"
     return 0
   else
-    error "$name installation failed - command not found"
+    error "$name installation failed - cannot run $command $flag"
     return 1
   fi
+}
+
+# Let curl retry transient HTTP and transport errors. Write assets only into
+# private staging directories so a failed transfer never touches a live file.
+fetch_url() {
+  curl --connect-timeout 15 --max-time 120 --retry 3 --retry-connrefused -fsSL "$@"
+}
+
+download_file() {
+  local url=$1 file=$2 rc
+  local options=(--connect-timeout 15 --max-time 900 -fsSL)
+  shift 2
+  if "$@" curl "${options[@]}" --retry 3 --retry-connrefused "$url" -o "$file"; then
+    [[ -s "$file" ]]
+    return
+  else
+    rc=$?
+  fi
+  # curl does not retry a truncated transfer (18). Only resume archives
+  # whose full digest the caller checks. Never splice two installer scripts.
+  case "$rc:$file" in
+  18:*.tar.gz | 18:*.tar.xz | 18:*.zip)
+    if "$@" curl "${options[@]}" -C - "$url" -o "$file"; then
+      [[ -s "$file" ]]
+    else
+      # The server rejected the range. Start over once.
+      [[ $? == 33 ]] || return 1
+      "$@" curl "${options[@]}" "$url" -o "$file" && [[ -s "$file" ]]
+    fi
+    ;;
+  *) return "$rc" ;;
+  esac
+}
+
+# Stage on the destination filesystem so the final rename cannot copy a
+# partially written file over an installed executable or repository key.
+publish_file() (
+  local as=$1 source=$2 target=$3 mode=${4:-0755} stage
+  [[ ! -d "$target" ]] || die "Expected a file at $target"
+  stage=$("$as" mktemp -d "${target%/*}/.install.XXXXXXXX") || die "Cannot stage $target"
+  trap '"$as" rm -rf "$stage"' EXIT
+  local candidate="$stage/${target##*/}"
+  "$as" install -m "$mode" "$source" "$candidate" || die "Cannot stage $target"
+  if [[ "$mode" == 0755 ]]; then
+    # The original user must be able to run a system binary staged by sudo.
+    "$as" chmod 0711 "$stage"
+    run_as_user "$candidate" --version >/dev/null || die "Cannot run the new $target"
+  fi
+  "$as" mv -f "$candidate" "$target"
+)
+
+# Prepare the whole directory before moving the old one aside. The check
+# runs at the final path, which matters for fontconfig and relocatable tools.
+publish_tree() (
+  local as=$1 source=$2 target=$3 stage
+  shift 3
+  if [[ "$as" == run_as_admin ]]; then umask 022; fi
+  "$as" mkdir -p "${target%/*}"
+  stage=$("$as" mktemp -d "${target%/*}/.install.XXXXXXXX") || die "Cannot stage $target"
+  trap '"$as" rm -rf "$stage"' EXIT
+  "$as" cp -R "$source" "$stage/new" || die "Cannot stage $target"
+  # Extraction may already have masked access, even with a fresh umask here.
+  if [[ "$as" == run_as_admin ]]; then
+    "$as" chmod -R a+rX "$stage/new" || die "Cannot set permissions for $target"
+  fi
+
+  # If recovery itself fails, keep the backup and report its location.
+  trap 'restore_tree "$?"' EXIT
+  if [[ -e "$target" || -L "$target" ]]; then
+    "$as" mv "$target" "$stage/old" || die "Cannot back up $target"
+  fi
+  "$as" mv "$stage/new" "$target" || die "Cannot replace $target"
+  "$@" || die "Validation failed for $target"
+  trap '"$as" rm -rf "$stage"' EXIT
+)
+
+# Called by publish_tree in its subshell, with the same local variables.
+restore_tree() {
+  local rc=$1
+  if ! "$as" test -e "$stage/new" && [[ -e "$target" || -L "$target" ]]; then
+    "$as" mv "$target" "$stage/failed" || die "Could not restore $target. Inspect $stage"
+  fi
+  if "$as" test -e "$stage/old" || "$as" test -L "$stage/old"; then
+    "$as" mv "$stage/old" "$target" || die "Could not restore $target. Inspect $stage"
+  fi
+  "$as" rm -rf "$stage"
+  exit "$rc"
 }

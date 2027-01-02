@@ -17,6 +17,8 @@ install_python_stack() {
     info "Updating pyenv..."
     install_pyenv
   else
+    run_as_user "$user_home/.pyenv/bin/pyenv" --version >/dev/null ||
+      die "Incomplete pyenv installation. Inspect ~/.pyenv before retrying."
     info "pyenv already installed"
   fi
 

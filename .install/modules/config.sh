@@ -22,63 +22,63 @@ install_user_configs() {
   info "User configurations installed successfully"
 }
 
+git_default() {
+  local status
+  if run_as_user git config --global --includes --get "$1" >/dev/null; then
+    debug "Keeping existing Git setting $1"
+  else
+    status=$?
+    [[ $status == 1 ]] || die "Cannot read Git setting $1"
+    run_as_user git config --global "$1" "$2"
+  fi
+}
+
 setup_git_config() {
   info "Setting up git configuration with best practices..."
 
-  # Always operate as the actual (non-root) user
-  local git_cfg=(run_as_user git config --global)
-
   # Core settings
-  "${git_cfg[@]}" init.defaultBranch main
-  "${git_cfg[@]}" core.autocrlf input
-  "${git_cfg[@]}" core.safecrlf true
-  "${git_cfg[@]}" pull.rebase true
-  "${git_cfg[@]}" push.default simple
-  "${git_cfg[@]}" fetch.prune true
-  "${git_cfg[@]}" rebase.autoStash true
+  git_default init.defaultBranch main
+  git_default core.autocrlf input
+  git_default core.safecrlf true
+  git_default pull.rebase true
+  git_default push.default simple
+  git_default fetch.prune true
+  git_default rebase.autoStash true
 
   # Better diff and merge tools
-  "${git_cfg[@]}" diff.algorithm patience
-  "${git_cfg[@]}" merge.conflictstyle diff3
-  "${git_cfg[@]}" rerere.enabled true
+  git_default diff.algorithm patience
+  git_default merge.conflictstyle diff3
+  git_default rerere.enabled true
 
   # Security and performance
-  "${git_cfg[@]}" transfer.fsckobjects true
-  "${git_cfg[@]}" fetch.fsckobjects true
-  "${git_cfg[@]}" receive.fsckObjects true
+  git_default transfer.fsckobjects true
+  git_default fetch.fsckobjects true
+  git_default receive.fsckObjects true
 
   # Better output formatting
-  "${git_cfg[@]}" color.ui auto
-  "${git_cfg[@]}" branch.sort -committerdate
-  "${git_cfg[@]}" tag.sort version:refname
+  git_default color.ui auto
+  git_default branch.sort -committerdate
+  git_default tag.sort version:refname
 
   # Useful aliases
-  "${git_cfg[@]}" alias.st status
-  "${git_cfg[@]}" alias.co checkout
-  "${git_cfg[@]}" alias.br branch
-  "${git_cfg[@]}" alias.ci commit
-  "${git_cfg[@]}" alias.unstage 'reset HEAD --'
-  "${git_cfg[@]}" alias.last 'log -1 HEAD'
-  "${git_cfg[@]}" alias.visual '!gitk'
-  "${git_cfg[@]}" alias.lg "log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit"
+  git_default alias.st status
+  git_default alias.co checkout
+  git_default alias.br branch
+  git_default alias.ci commit
+  git_default alias.unstage 'reset HEAD --'
+  git_default alias.last 'log -1 HEAD'
+  git_default alias.visual '!gitk'
+  git_default alias.lg "log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit"
 
-  # Only set user info if not already configured
-  if ! "${git_cfg[@]}" user.name &>/dev/null; then
-    if [[ -n "${CONFIG[GIT_USER_NAME]:-}" ]]; then
-      "${git_cfg[@]}" user.name "${CONFIG[GIT_USER_NAME]}"
-      info "Git user.name set to: ${CONFIG[GIT_USER_NAME]}"
-    else
-      warn "Git user.name not configured - use --git-name, set GIT_USER_NAME in setup.conf, or run 'git config --global user.name \"Your Name\"'"
-    fi
+  if [[ -n "${CONFIG[GIT_USER_NAME]:-}" ]]; then
+    git_default user.name "${CONFIG[GIT_USER_NAME]}"
+  elif ! run_as_user git config --global --includes --get user.name >/dev/null; then
+    warn "Git user.name not configured. Use --git-name or set GIT_USER_NAME in setup.conf."
   fi
-
-  if ! "${git_cfg[@]}" user.email &>/dev/null; then
-    if [[ -n "${CONFIG[GIT_USER_EMAIL]:-}" ]]; then
-      "${git_cfg[@]}" user.email "${CONFIG[GIT_USER_EMAIL]}"
-      info "Git user.email set to: ${CONFIG[GIT_USER_EMAIL]}"
-    else
-      warn "Git user.email not configured - use --git-email, set GIT_USER_EMAIL in setup.conf, or run 'git config --global user.email \"you@example.com\"'"
-    fi
+  if [[ -n "${CONFIG[GIT_USER_EMAIL]:-}" ]]; then
+    git_default user.email "${CONFIG[GIT_USER_EMAIL]}"
+  elif ! run_as_user git config --global --includes --get user.email >/dev/null; then
+    warn "Git user.email not configured. Use --git-email or set GIT_USER_EMAIL in setup.conf."
   fi
 
   info "Git configuration setup completed"

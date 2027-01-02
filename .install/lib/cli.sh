@@ -14,6 +14,8 @@ $(for comp in "${COMPONENT_ORDER[@]}"; do printf "    %-8s - %s\n" "$comp" "${CO
     all      - Install all components except ai and font
 
 OPTIONS:
+    --dry-run                Validate and list selected components without installing
+    --doctor                 Check selected tools, or survey all if none specified
     --debug, -d              Enable debug output
     --system-wide, -s        Install system-wide where applicable
     --upgrade, -u            Upgrade already installed components
@@ -53,13 +55,24 @@ EOF
 
 # Parse command line arguments into CONFIG and SELECTED_COMPONENTS
 parse_arguments() {
-  debug "parse_arguments called with: $*"
+  MODE=install
   local -A selected=()
   local save=false comp
 
   while [[ $# -gt 0 ]]; do
+    # A missing value must never turn a read-only request into an install.
+    case "$1" in
+    --tmux-session | --starship-preset | --astronvim-repo | --git-name | --git-email | --nerd-font | --ai-tools | --config)
+      case "${2:-}" in --doctor | --dry-run) die "$1 requires a value before $2" ;; esac
+      ;;
+    esac
     debug "Processing argument: $1"
     case "$1" in
+    --doctor | --dry-run)
+      [[ "$MODE" == install ]] || die "Choose one of --doctor or --dry-run"
+      MODE=${1#--}
+      shift
+      ;;
     --debug | -d)
       CONFIG["LOG_LEVEL"]=DEBUG
       shift
@@ -141,6 +154,7 @@ parse_arguments() {
   done
 
   if [[ "$save" == "true" ]]; then
+    [[ "$MODE" == install ]] || die "--save-config cannot be used with --$MODE"
     save_config
     exit 0
   fi
@@ -155,7 +169,12 @@ parse_arguments() {
 
   # If no components specified, show usage
   if [[ ${#SELECTED_COMPONENTS[@]} -eq 0 ]]; then
-    show_usage
-    exit 1
+    if [[ "$MODE" == doctor ]]; then
+      MODE=survey
+      SELECTED_COMPONENTS=("${COMPONENT_ORDER[@]}")
+    else
+      show_usage
+      exit 1
+    fi
   fi
 }

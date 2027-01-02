@@ -33,11 +33,30 @@ deno_installed_version() {
   "$deno_bin" --version | awk 'NR==1 {print $2}'
 }
 
+# NVM runs the downloaded Node binary during installation. Minimal Linux
+# images may lack libatomic.so.1 even when curl and unzip are present.
+missing_node_packages() {
+  if ! command_exists unzip; then echo unzip; fi
+  case "$(get_package_manager)" in
+  apt)
+    local arch
+    arch=$(dpkg --print-architecture)
+    [[ $(dpkg-query -W -f='${db:Status-Status}' "libatomic1:$arch" 2>/dev/null) == installed ]] || echo libatomic1
+    ;;
+  dnf | yum) rpm -q "libatomic.$(uname -m)" &>/dev/null || echo libatomic ;;
+  pacman) pacman -Q libatomic &>/dev/null || echo libatomic ;;
+  esac
+}
+
 install_node_stack() {
   info "Installing Node.js stack (NVM, Node, Deno)..."
 
-  local user_home
+  local user_home packages
   user_home=$(get_user_home)
+  mapfile -t packages < <(missing_node_packages)
+  if ((${#packages[@]})); then
+    install_packages "${packages[@]}"
+  fi
 
   # Install NVM. Re-running its installer on an existing install checks out the new tag.
   if should_install NVM nvm_installed_version github_latest_version nvm-sh/nvm; then
@@ -47,9 +66,7 @@ install_node_stack() {
       die "Failed to retrieve a valid NVM version (got: '$nvm_version')"
     fi
 
-    run_as_user bash -c \
-      "curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/${nvm_version}/install.sh | bash" ||
-      die "NVM installation failed"
+    install_nvm "$nvm_version"
   fi
 
   # Install the latest LTS and make it the default. Upgrades carry over global packages;
@@ -67,9 +84,6 @@ install_node_stack() {
   fi
 
   # Install Deno. A new release replaces the binary in place.
-  if ! command_exists unzip; then
-    install_packages unzip
-  fi
   if should_install Deno deno_installed_version github_latest_version denoland/deno; then
     install_deno
     update_path "$user_home/.deno/bin" "Deno binaries"
@@ -105,7 +119,7 @@ configure_fish_node_path() {
 # release zip checked against the .sha256sum file published next to it. The
 # user downloads and unzips it, since under sudo they can't read root's
 # temp dir.
-install_deno() {
+install_deno() (
   local target tag url tmp_dir sum deno_bin
   deno_bin="$(get_user_home)/.deno/bin"
 
@@ -122,16 +136,17 @@ install_deno() {
   debug "Deno download URL: $url"
 
   tmp_dir=$(run_as_user mktemp -d)
-  run_as_user curl -fL "$url" -o "${tmp_dir}/deno.zip" || die "Failed to download Deno"
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/deno.zip" run_as_user || die "Failed to download Deno"
   # "<sha256>  deno-<target>.zip"
-  sum=$(curl -fsSL "${url}.sha256sum") || die "Failed to download the Deno checksum"
+  sum=$(fetch_url "${url}.sha256sum") || die "Failed to download the Deno checksum"
   verify_sha256 "${tmp_dir}/deno.zip" "${sum%%[[:space:]]*}"
 
   run_as_user mkdir -p "$deno_bin"
-  run_as_user unzip -o -q "${tmp_dir}/deno.zip" deno -d "$deno_bin" || die "Failed to extract Deno"
-  run_as_user chmod 0755 "${deno_bin}/deno"
-  rm -rf "$tmp_dir"
-}
+  run_as_user unzip -o -q "${tmp_dir}/deno.zip" deno -d "$tmp_dir" || die "Failed to extract Deno"
+  run_as_user chmod 0755 "$tmp_dir/deno"
+  publish_file run_as_user "$tmp_dir/deno" "$deno_bin/deno"
+)
 
 configure_fish_nvm() {
   info "Configuring Fish shell for NVM..."
@@ -165,9 +180,25 @@ EOF
 # Install Fisher from its latest release tag. fish_plugins records it as
 # jorgebucaran/fisher@<tag>, so `fisher update` refetches that tag instead of
 # main; pin_fisher_to_latest moves it to a newer one.
-install_fisher() {
+install_fisher() (
   local tag
   tag=$(github_latest_version jorgebucaran/fisher) || die "Could not resolve the latest Fisher release"
-  run_as_user fish -c "curl -fsSL https://raw.githubusercontent.com/jorgebucaran/fisher/${tag}/functions/fisher.fish | source && fisher install jorgebucaran/fisher@${tag}" ||
-    die "Fisher installation failed – aborting Fish/NVM configuration"
-}
+  local tmp_dir
+  tmp_dir=$(run_as_user mktemp -d)
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "https://raw.githubusercontent.com/jorgebucaran/fisher/${tag}/functions/fisher.fish" "$tmp_dir/fisher.fish" run_as_user ||
+    die "Failed to download Fisher"
+  run_as_user fish -n "$tmp_dir/fisher.fish"
+  run_as_user fish -c 'source "$argv[1]"; and fisher install "jorgebucaran/fisher@$argv[2]"' "$tmp_dir/fisher.fish" "$tag" ||
+    die "Fisher installation failed"
+)
+
+install_nvm() (
+  local tmp_dir
+  tmp_dir=$(run_as_user mktemp -d)
+  trap 'run_as_user rm -rf "$tmp_dir"' EXIT
+  download_file "https://raw.githubusercontent.com/nvm-sh/nvm/$1/install.sh" "$tmp_dir/install.sh" run_as_user ||
+    die "Failed to download NVM"
+  run_as_user bash -n "$tmp_dir/install.sh"
+  run_as_user bash "$tmp_dir/install.sh" || die "NVM installation failed"
+)

@@ -25,7 +25,14 @@ else
 fi
 # shellcheck disable=SC2034 # PIPED is used by lib/config.sh
 readonly SCRIPT_DIR STATE_DIR PIPED
-readonly LOG_FILE="${STATE_DIR}/setup.log"
+# Detect read-only requests before loading modules or logging debug output.
+LOG_FILE="${STATE_DIR}/setup.log"
+for arg in "$@"; do
+    case "$arg" in
+        --doctor | --dry-run) LOG_FILE="" ;;
+    esac
+done
+readonly LOG_FILE
 
 # Install order: `all`, and any set of components given on the command line, run in this order
 readonly COMPONENT_ORDER=(base shell go node ai python editor docker config font)
@@ -72,20 +79,29 @@ load_module() {
     local url="${GITHUB_BASE_URL}/${rel_path}"
 
     if [[ ! -f "$module_path" ]]; then
+        if [[ -z "$LOG_FILE" && "$PIPED" == false ]]; then
+            echo "Missing $rel_path. Run diagnostics from a complete checkout." >&2
+            exit 1
+        fi
         if [[ "${LOG_LEVEL:-}" == "DEBUG" ]]; then
             echo "DEBUG: Downloading missing module: ${url}" >&2
         fi
-        mkdir -p "$(dirname "$module_path")"
+        # A later run without sudo must be able to source these public modules.
+        (umask 022; mkdir -p "${module_path%/*}")
 
+        local part
+        part=$(mktemp "$module_path.XXXXXXXX")
         if command -v curl >/dev/null 2>&1; then
-            curl -fsSL "$url" -o "$module_path"
+            curl --connect-timeout 15 --max-time 120 --retry 3 -fsSL "$url" -o "$part"
         elif command -v wget >/dev/null 2>&1; then
-            wget -q "$url" -O "$module_path"
+            wget --timeout=30 --tries=3 -q "$url" -O "$part"
         else
+            rm -f "$part"
             echo "Error: curl or wget is needed to download ${rel_path}" >&2
             exit 1
-        fi || {
-            rm -f "$module_path"
+        fi && [[ -s "$part" ]] && bash -n "$part" &&
+            chmod 0644 "$part" && mv "$part" "$module_path" || {
+            rm -f "$part"
             echo "Error: Failed to download ${url}" >&2
             exit 1
         }
@@ -97,7 +113,7 @@ load_module() {
 
 [[ "${LOG_LEVEL:-}" == "DEBUG" ]] && echo "DEBUG: Running on branch '$GITHUB_BRANCH'" >&2
 
-for lib in utils config environment package_manager cli; do
+for lib in utils config environment package_manager cli preflight doctor; do
     load_module "lib/${lib}.sh"
 done
 for component in "${COMPONENT_ORDER[@]}"; do
@@ -117,8 +133,24 @@ main() {
     parse_arguments "$@"
     debug "Selected components: ${SELECTED_COMPONENTS[*]}"
 
-    info "Starting development environment setup"
+    validate_selection
+    if [[ "$MODE" == doctor || "$MODE" == survey ]]; then
+        run_doctor
+        return
+    fi
     detect_environment
+    preflight
+    if [[ "$MODE" == dry-run ]]; then
+        printf 'Planned components: %s\n' "${SELECTED_COMPONENTS[*]}"
+        for component in "${SELECTED_COMPONENTS[@]}"; do
+            printf '  %-8s %s\n' "$component" "${COMPONENT_DESC[$component]}"
+        done
+        if selected_component ai; then printf 'AI tools: %s\n' "${CONFIG[AI_TOOLS]}"; fi
+        if selected_component font; then printf 'Font: %s\n' "${CONFIG[NERD_FONT]}"; fi
+        printf 'System-wide: %s  Upgrade: %s\n' "${CONFIG[SYSTEM_WIDE]}" "${CONFIG[UPGRADE]}"
+        return
+    fi
+    info "Starting development environment setup"
     info "System: $(detect_system), Package Manager: $(get_package_manager)"
 
     # Any failing command aborts the run (set -e); report where it happened

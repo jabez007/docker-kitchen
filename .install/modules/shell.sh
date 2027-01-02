@@ -45,7 +45,16 @@ install_shell_stack() {
   user_home=$(get_user_home)
   if [[ -s "${user_home}/.nvm/nvm.sh" ]]; then
     configure_fish_nvm
+    configure_fish_node_path
   fi
+  # update_path could only edit Bash startup files before Fish was installed.
+  local binary
+  for binary in /usr/local/go/bin/go "$user_home/.deno/bin/deno"; do
+    if [[ -x "$binary" ]]; then
+      run_as_user fish -c 'contains -- "$argv[1]" $fish_user_paths; or fish_add_path "$argv[1]"' "${binary%/*}" ||
+        warn "Could not add ${binary%/*} to the Fish path"
+    fi
+  done
   if [[ -d "${user_home}/.pyenv" ]]; then
     configure_fish_pyenv
   fi
@@ -77,7 +86,7 @@ pin_fisher_to_latest() {
 # Install Starship from its release tarball, checked against the .sha256 file
 # published next to it. The Linux builds are static (musl), so one works on
 # every distro.
-install_starship() {
+install_starship() (
   local target tag url tmp_dir sum
 
   case "$(uname -s)-$(uname -m)" in
@@ -96,20 +105,20 @@ install_starship() {
   debug "Starship download URL: $url"
 
   tmp_dir=$(mktemp -d)
-  curl -fL "$url" -o "${tmp_dir}/starship.tar.gz" || die "Failed to download Starship"
-  sum=$(curl -fsSL "${url}.sha256") || die "Failed to download the Starship checksum"
+  trap 'rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/starship.tar.gz" || die "Failed to download Starship"
+  sum=$(fetch_url "${url}.sha256") || die "Failed to download the Starship checksum"
   verify_sha256 "${tmp_dir}/starship.tar.gz" "${sum%%[[:space:]]*}"
 
   tar -C "$tmp_dir" -xzf "${tmp_dir}/starship.tar.gz" starship
-  run_as_admin install -m 0755 "${tmp_dir}/starship" /usr/local/bin/starship
-  rm -rf "$tmp_dir"
+  publish_file run_as_admin "${tmp_dir}/starship" /usr/local/bin/starship
 
   verify_installation starship "Starship"
-}
+)
 
 # Install Atuin from its release tarball, checked against the .sha256 file
 # published next to it. Like Starship, the Linux builds are static (musl).
-install_atuin() {
+install_atuin() (
   local target tag url tmp_dir sum
 
   case "$(uname -s)-$(uname -m)" in
@@ -125,17 +134,17 @@ install_atuin() {
   debug "Atuin download URL: $url"
 
   tmp_dir=$(mktemp -d)
-  curl -fL "$url" -o "${tmp_dir}/atuin.tar.gz" || die "Failed to download Atuin"
+  trap 'rm -rf "$tmp_dir"' EXIT
+  download_file "$url" "${tmp_dir}/atuin.tar.gz" || die "Failed to download Atuin"
   # "<sha256> *atuin-<target>.tar.gz"
-  sum=$(curl -fsSL "${url}.sha256") || die "Failed to download the Atuin checksum"
+  sum=$(fetch_url "${url}.sha256") || die "Failed to download the Atuin checksum"
   verify_sha256 "${tmp_dir}/atuin.tar.gz" "${sum%%[[:space:]]*}"
 
   tar -C "$tmp_dir" -xzf "${tmp_dir}/atuin.tar.gz" "atuin-${target}/atuin"
-  run_as_admin install -m 0755 "${tmp_dir}/atuin-${target}/atuin" /usr/local/bin/atuin
-  rm -rf "$tmp_dir"
+  publish_file run_as_admin "${tmp_dir}/atuin-${target}/atuin" /usr/local/bin/atuin
 
   verify_installation atuin "Atuin"
-}
+)
 
 # Bash has no preexec hook of its own, so Atuin needs bash-preexec
 configure_bash_atuin() {
@@ -151,7 +160,7 @@ configure_bash_atuin() {
     tag=$(github_latest_version rcaloras/bash-preexec) ||
       die "Could not resolve the latest bash-preexec release"
     # Download before writing, so a failed download doesn't leave an empty file
-    script=$(curl -fsSL "https://raw.githubusercontent.com/rcaloras/bash-preexec/${tag}/bash-preexec.sh") ||
+    script=$(fetch_url "https://raw.githubusercontent.com/rcaloras/bash-preexec/${tag}/bash-preexec.sh") ||
       die "Failed to download bash-preexec"
     printf '%s\n' "$script" | run_as_user tee "$preexec" >/dev/null
     debug "bash-preexec $tag saved to $preexec"

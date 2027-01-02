@@ -18,6 +18,8 @@ This repo also includes a comprehensive setup script for building and configurin
 `install.sh` sets up a development environment one component at a time.
 It picks the package manager it finds, uses `sudo` only when it isn't already root, and writes user configs to the invoking user's home even under `sudo`.
 When piped from `curl`, it downloads the modules it needs from this repo into a temp directory.
+If you download `install.sh` on its own, it saves missing modules in `.install/` next to the script.
+You can read those modules without `sudo` even if you first ran the installer as root.
 
 #### Quick Start
 
@@ -93,6 +95,35 @@ It leaves out `ai` too. Each agent needs its own account, and you may only want 
 ./install.sh base shell config
 ```
 
+#### Preview and check an installation
+
+Run these commands from a complete checkout. A preview checks the selected tools,
+platform, local prerequisites, user destinations and availability of sudo when needed.
+It prints the installation order without fetching releases or installing packages.
+It cannot predict whether a remote release exists or sudo will grant access.
+
+```bash
+bash install.sh --dry-run base shell node ai --ai-tools codex,herdr
+bash install.sh --doctor
+bash install.sh --doctor node ai --ai-tools codex,herdr
+```
+
+With no components, `--doctor` surveys every component and reports problems as warnings.
+Name components to require them. A failed required check returns a nonzero exit status.
+`--doctor all` follows the same exclusions as `all`. Use `--system-wide` to check a
+system-wide Herdr or font installation.
+
+The doctor runs local version and status commands as the target user. It compares
+Go, Node, Deno and agent paths in fresh Bash and Fish sessions when available. A warning about
+a different executable means that the shell can start another copy. Use
+`type -a codex`, for example, to inspect the search order.
+
+Neither mode installs tools, saves configuration or writes `setup.log`. Both
+still read trusted shell code in `setup.conf`. Shell startup scripts and the tools
+the doctor runs can have their own side effects. The doctor does not test provider
+authentication or Docker daemon connectivity. A piped invocation still downloads
+the installer modules into a temporary directory.
+
 #### Advanced Options
 
 ```bash
@@ -149,8 +180,9 @@ Supported keys: `SYSTEM_WIDE`, `UPGRADE`, `KEEP_GIT`, `TMUX_SESSION`, `STARSHIP_
 
 #### Upgrading
 
-Without `--upgrade`, a re-run skips anything that is already installed.
-With it, each component brings its tools up to date:
+Without `--upgrade`, a rerun skips tools that pass their installation checks.
+The package manager can still update system packages.
+Use `--upgrade` to update the selected tools.
 
 - Go, Neovim, LazyGit, Bottom, Starship, Atuin, NVM, Node.js, Deno, the Nerd Font and the AI tools compare the installed version with the latest release and reinstall only when they differ.
   Claude Code also updates itself in the background, so it's usually current already.
@@ -161,6 +193,12 @@ With it, each component brings its tools up to date:
 - TPM and the AstroNvim config update themselves with `git pull`.
   The AstroNvim config only updates if it was cloned with `KEEP_GIT=true`.
 - System packages (base, shell, docker and so on) upgrade through the package manager.
+- The installer stages downloaded binaries before replacing them. For Go, Neovim,
+  Pi bundles and Linux fonts, it keeps the old directory until validation succeeds.
+  System installs stay readable and executable by other users even with `umask 077`.
+  User installs keep the caller's file creation mask.
+  Allow space for the extracted files and the staged copy. If recovery fails,
+  inspect the backup path in the error before retrying.
 - An existing `starship.toml` is never overwritten. Delete it to apply a new preset.
 
 #### Key Features
@@ -195,6 +233,9 @@ With it, each component brings its tools up to date:
 - Cross-platform architecture detection
 
 ##### Node Component
+
+The `node` component installs missing prerequisites before running NVM.
+It uses `unzip` for Deno and installs `libatomic1` on Debian and Ubuntu or `libatomic` on Fedora, CentOS and Arch Linux for Node.js.
 
 - NVM (Node Version Manager)
 - Node.js LTS
@@ -247,7 +288,7 @@ With it, each component brings its tools up to date:
 
 ##### Config Component
 
-- Git defaults and aliases, plus `user.name`/`user.email` from `--git-name`/`--git-email`
+- Adds missing Git defaults and aliases. Existing global values, including values in included files, take precedence even with `--upgrade`. The identity flags only fill missing values.
 - AstroNvim configuration (skipped if Neovim isn't installed)
 - Customizable via `--astronvim-repo` option
 
@@ -302,7 +343,9 @@ SHELL ["fish", "-c"]
 
 #### Logging and Troubleshooting
 
-- All operations are logged to `setup.log` in the script directory
+- Normal installations write messages to `setup.log` in the script directory when writable. Piped installations use the current directory.
+- Downloads retry transient errors up to three times. After a truncated archive transfer, the installer tries to resume and verifies the full checksum. A mismatch stops the install.
+- After an interruption, run `bash install.sh --doctor` with the affected components before retrying.
 - Use `--debug` flag for verbose output
 - Each component can be installed independently for troubleshooting
 - Re-running skips tools that are already installed (use `--upgrade` to update them)

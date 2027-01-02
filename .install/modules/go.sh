@@ -6,13 +6,13 @@ go_installed_version() {
 }
 
 go_latest_version() {
-  curl -fsSL "https://go.dev/VERSION?m=text" | awk 'NR==1'
+  fetch_url "https://go.dev/VERSION?m=text" | awk 'NR==1'
 }
 
 # SHA-256 of a release file, e.g. go1.27.1.linux-amd64.tar.gz, from the JSON
 # list of current releases. (go.dev/dl/<file>.sha256 returns a web page.)
 go_sha256() {
-  curl -fsSL "https://go.dev/dl/?mode=json" | tr -d ' \n' |
+  fetch_url "https://go.dev/dl/?mode=json" | tr -d ' \n' |
     grep -o "\"filename\":\"$1\"[^}]*" | sed -n 's/.*"sha256":"\([0-9a-f]*\)".*/\1/p'
 }
 
@@ -37,12 +37,14 @@ install_go() {
 
   debug "Go download URL: $go_url"
 
-  tmp_dir=$(mktemp -d)
-  curl -fL "$go_url" -o "${tmp_dir}/go.tar.gz" || die "Failed to download Go"
-  verify_sha256 "${tmp_dir}/go.tar.gz" "$(go_sha256 "$go_file" || true)"
-  run_as_admin rm -rf /usr/local/go
-  run_as_admin tar -C /usr/local -xzf "${tmp_dir}/go.tar.gz" || die "Failed to extract Go"
-  rm -rf "$tmp_dir"
+  (
+    tmp_dir=$(mktemp -d)
+    trap 'rm -rf "$tmp_dir"' EXIT
+    download_file "$go_url" "${tmp_dir}/go.tar.gz" || die "Failed to download Go"
+    verify_sha256 "${tmp_dir}/go.tar.gz" "$(go_sha256 "$go_file" || true)"
+    tar -C "$tmp_dir" -xzf "$tmp_dir/go.tar.gz" || die "Failed to extract Go"
+    publish_tree run_as_admin "$tmp_dir/go" /usr/local/go run_as_user /usr/local/go/bin/go version
+  )
 
   update_path "/usr/local/go/bin" "Go binaries"
   verify_installation go "Go"
